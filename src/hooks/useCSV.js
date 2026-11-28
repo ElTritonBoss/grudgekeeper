@@ -83,6 +83,10 @@ export function buildCampaigns(roadmapRows, raceRows, stylesMap = {}, dlc = null
             styles,
             styleLabel: styles.map(s => s.label).join(" / "),
             styleIcon: styles[0]?.icon ?? "",
+            // A lord whose campaign plays nothing like the rest of his race (Aislinn's horde of
+            // Dragonships) can override the race's key mechanic and tip in races.csv.
+            keyMechanic: r.keyMechanic?.trim() || f.keyMechanic,
+            tip: r.tip?.trim() || f.tip,
             ...tierFor(difficulty),
         };
     });
