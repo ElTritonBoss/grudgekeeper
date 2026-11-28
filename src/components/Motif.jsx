@@ -20,14 +20,26 @@ const GREENSKIN_BAND = (
     </>
 );
 
-const MOTIFS = { Dwarfs: DWARF_BAND, Greenskins: GREENSKIN_BAND };
+// High Elves: a running wave scroll over a fine rule, the sea-crest border of
+// Lothern's banners and the Sea Guard's shields.
+const HIGH_ELF_BAND = (
+    <>
+        <path d="M0 13C5 13 7 11 8 8C9 4.5 13.5 3.5 15.2 6.2C16.8 8.8 13.6 10.6 12.2 8.6C11.4 7.4 12.6 6.2 13.6 7" fill="none" />
+        <path d="M18 13C23 13 25 11 26 8C27 4.5 31.5 3.5 33.2 6.2C34.8 8.8 31.6 10.6 30.2 8.6C29.4 7.4 30.6 6.2 31.6 7" fill="none" />
+        <path d="M0 13h1M16 13h3M34 13h2" fill="none" />
+        <rect x="0" y="0.6" width="36" height="0.6" stroke="none" />
+        <rect x="0" y="14.8" width="36" height="0.6" stroke="none" />
+    </>
+);
+
+const MOTIFS = { Dwarfs: DWARF_BAND, Greenskins: GREENSKIN_BAND, "High Elves": HIGH_ELF_BAND };
 
 export const hasMotif = (race) => Boolean(MOTIFS[race]);
 
 export default function Motif({ race, color, opacity = 0.55, height = 16 }) {
     const band = MOTIFS[race];
     if (!band) return null;
-    const id = `gk-motif-${race}`;
+    const id = `gk-motif-${race.replace(/\W+/g, "-")}`;
     return (
         <svg width="100%" height={height} style={{ display: "block", opacity }} aria-hidden="true">
             <defs>

@@ -247,18 +247,37 @@ for (const set of t("character_skill_node_sets")) {
 // Regiments of Renown are named "Name (Unit)" and only some factions may recruit them.
 const exclusiveUnits = new Set(t("units_to_exclusive_faction_permissions").map((r) => r.key));
 const isRegimentOfRenown = (unitKey, name) => exclusiveUnits.has(unitKey) && /\(.*\)\s*$/.test(name);
+// unit -> factions the table names for it. When it names factions of the lord's own culture but not
+// his, the unit is kept for those factions (SFO's Exalted High Elf units are Eataine only, Everguard
+// is Karaz-a-Karak only). Rows for other cultures only open it up to them (Norsca's Arachnaroks),
+// so they don't lock the unit's own race out.
+const exclusiveFactions = new Map();
+for (const r of t("units_to_exclusive_faction_permissions")) {
+    if (r.allowed !== "true") continue;
+    if (!exclusiveFactions.has(r.key)) exclusiveFactions.set(r.key, new Set());
+    exclusiveFactions.get(r.key).add(r.faction);
+}
+const cultureOf = (faction) => subcultures.get(factions.get(faction)?.subculture)?.culture;
+function lockedOut(unitKey, faction) {
+    const allowed = faction && exclusiveFactions.get(unitKey);
+    if (!allowed || allowed.has(faction)) return false;
+    const culture = cultureOf(faction);
+    return Boolean(culture) && [...allowed].some((f) => cultureOf(f) === culture);
+}
 
 // "Longbeards (Great Weapons – Grudge Settlers)" -> "Longbeards (Great Weapons)", "Hammerers (Grudge Settlers)" -> "Hammerers".
 const baseUnitName = (name) => name.replace(/\s*[–-]\s*Grudge Settlers\)$/, ")").replace(/\s*\(Grudge Settlers\)$/, "");
 
 // Names of the specific units an effect hits (not the lord himself, other lords, or whole classes).
-function buffTargets(effectKey, own, ownName) {
+function buffTargets(effectKey, own, ownName, faction = null) {
     const names = new Set();
     for (const target of effectTargets.get(effectKey) ?? []) {
         if (!target.units) continue;
         for (const unitKey of target.units) {
             // Not the lord himself, nor other lords that happen to be in a set (heroes stay).
             if (own.has(unitKey) || SKIP.test(unitKey) || mainUnits.get(unitKey)?.caste === "lord") continue;
+            // Units only other factions may recruit are no use to this lord.
+            if (lockedOut(unitKey, faction)) continue;
             const name = unitName(unitKey);
             if (!name || name === ownName || isRegimentOfRenown(unitKey, name)) continue;
             // The Grudge Settlers versions are the same unit with a different recruitment cost.
@@ -299,6 +318,20 @@ function lordSkillNodes(subtype, faction, includeShared = allSkills) {
     return skills;
 }
 
+// The lord's innate skill: in his own tree, hidden from the UI, named "..._innate_...".
+function innateSkill(subtype, faction) {
+    const subculture = factions.get(faction)?.subculture;
+    for (const set of nodeSetsBySubtype.get(subtype) ?? []) {
+        if (set.faction_key && faction && set.faction_key !== faction) continue;
+        if (set.subculture && subculture && set.subculture !== subculture) continue;
+        for (const item of setItems.get(set.key) ?? []) {
+            const node = nodes.get(item.item);
+            if (node && /innate/.test(node.character_skill_key)) return node.character_skill_key;
+        }
+    }
+    return null;
+}
+
 // Highest rank of each effect wins; most skills only have one rank.
 function topSkillEffects(skill) {
     const top = new Map();
@@ -327,7 +360,7 @@ function lordUnitBuffs(subtype, faction) {
             const effect0 = effectText(e.effect_key, e.value);
             if (!effect0) continue;
             const effect = maxLevel > 1 ? `${effect0} (rank ${e.level})` : effect0;
-            for (const name of buffTargets(e.effect_key, own, ownName)) {
+            for (const name of buffTargets(e.effect_key, own, ownName, faction)) {
                 if (!byUnit.has(name)) byUnit.set(name, []);
                 const buffs = byUnit.get(name);
                 if (!buffs.some((b) => b.skill === skillName && b.effect === effect)) buffs.push({ skill: skillName, effect });
@@ -539,7 +572,8 @@ function factionHeroes(faction) {
 }
 
 // --- lord dossier: trait, abilities, quest items, skills, best units ---
-const usable = (s) => s && !/^[:\s+\-\d.%]*$/.test(s) && !s.startsWith("[HIDDEN]");
+// Effects the game hides ("[HIDDEN]", "(HIDDEN)", "HIDDEN - ") are developer notes, not tooltip text.
+const usable = (s) => s && !/^[:\s+\-\d.%]*$/.test(s) && !/^\s*(\[HIDDEN\]|\(HIDDEN\)|HIDDEN\b)/i.test(s);
 const fixText = (s) => s.replace(/%%/g, "%");
 const effectLines = (effects) => [...new Set(effects.map((e) => fixText(effectText(e.effect ?? e.effect_key, e.value))).filter(usable))];
 const locText = (key) => cleanText(text(key));
@@ -619,14 +653,14 @@ function questItems(subtype) {
 // Units each lord gets the most out of: every skill, the lord trait, quest item and item set that
 // buffs a specific unit counts once; a unit buffed by several sources ranks higher. Skills from the
 // shared race lines (every Dwarf lord has them) are counted apart from the lord's own.
-function bestUnits(sources, own, ownName) {
+function bestUnits(sources, own, ownName, faction = null) {
     const byUnit = new Map();
     for (const src of sources) {
         for (const e of src.effects) {
             if (/enemy/.test(e.effect_scope ?? "")) continue;
             const effect = fixText(effectText(e.effect_key ?? e.effect, e.value));
             if (!usable(effect)) continue;
-            for (const unit of buffTargets(e.effect_key ?? e.effect, own, ownName)) {
+            for (const unit of buffTargets(e.effect_key ?? e.effect, own, ownName, faction)) {
                 if (!byUnit.has(unit)) byUnit.set(unit, new Map());
                 const bySource = byUnit.get(unit);
                 const id = `${src.kind}/${src.name}`;
@@ -674,6 +708,19 @@ function lordDossier(hit) {
         sources.push({ kind: "Trait", name: dossier.trait.name, effects });
     }
 
+    // Lord effects: the innate skill the game applies from the start. It is hidden from the skill tree
+    // and shown on the character panel instead (Aislinn's "Protector of the Seas").
+    const innate = innateSkill(subtype, hit.faction);
+    if (innate) {
+        const top = topSkillEffects(innate);
+        const name = locText(`character_skills_localised_name_${innate}`);
+        const lines = effectLines(top);
+        if (name && lines.length) {
+            dossier.innate = { name, blurb: locText(`character_skills_localised_description_${innate}`), effects: lines };
+            sources.push({ kind: "Lord effect", name, effects: top });
+        }
+    }
+
     const items = questItems(subtype);
     if (items.length) {
         dossier.items = items;
@@ -718,7 +765,7 @@ function lordDossier(hit) {
     const ritual = unlockRituals.find(([w]) => subtype.includes(`_${w}`));
     if (ritual) dossier.unlock = ritual[1];
 
-    dossier.bestUnits = bestUnits(sources, own, ownName).slice(0, 40);
+    dossier.bestUnits = bestUnits(sources, own, ownName, hit.faction).slice(0, 40);
     return dossier;
 }
 

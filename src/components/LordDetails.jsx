@@ -101,6 +101,13 @@ function Overview({ details, goals, color, panel, row }) {
                     <Bullets lines={details.trait.effects} color={color} />
                 </div>
             )}
+            {details.innate && (
+                <div style={panel}>
+                    <Label color={color}>Lord effects · {details.innate.name}</Label>
+                    {details.innate.blurb && <div style={{ fontSize: 12, color: t.text3, lineHeight: 1.55, marginBottom: 6 }}>{details.innate.blurb}</div>}
+                    <Bullets lines={details.innate.effects} color={color} />
+                </div>
+            )}
             {details.abilities?.length > 0 && (
                 <div style={panel}>
                     <Label color={color}>Battle abilities</Label>
@@ -132,14 +139,14 @@ function Overview({ details, goals, color, panel, row }) {
             {goals && (
                 <div style={panel}>
                     <Label color={color}>Victory goals · Immortal Empires</Label>
-                    {[["short", "Short victory"], ["long", "Long victory (after the short one)"]].map(([id, title]) => goals[id]?.length > 0 && (
+                    {[["short", "Short victory"], ["long", "Long victory (after the short one)"], ["story", "Campaign story · in order"]].map(([id, title]) => goals[id]?.length > 0 && (
                         <div key={id} style={row}>
                             <div style={{ fontSize: 13, color, marginBottom: 2 }}>{title}</div>
                             <Bullets lines={goals[id]} color={color} />
                         </div>
                     ))}
                     <div style={{ fontSize: 11, color: t.text4, fontStyle: "italic", lineHeight: 1.5, paddingTop: 8, borderTop: `1px solid ${t.border}` }}>
-                        From the game's campaign scripts. Checked against SFO Grimhammer 3: it doesn't change the victory goals.
+                        From the game's campaign scripts. Checked against SFO Grimhammer 3: it doesn't change the victory goals{goals.story?.length > 0 && " or this story"}.
                     </div>
                 </div>
             )}
