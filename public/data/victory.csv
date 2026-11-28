@@ -51,3 +51,18 @@ grom,short,Spend 500 scrap on unit upgrades
 grom,long,Cook all 15 recipes in Grom's Cauldron at least once
 grom,long,Win 4 Waaagh! trophies of any kind
 grom,long,"Win 2 Waaagh! trophies against High Elves, Bretonnia or the Dwarfs"
+aislinn,short,Unlock 3 Dragonships
+aislinn,short,Establish 3 Colonies
+aislinn,short,Gift 5 Colonies to other High Elf factions
+aislinn,short,Destroy the Dread Rock Privateers
+aislinn,short,"Restore the Tower of the Sun, Tower of the Stars and Tor Elasor (owned by you or any High Elf faction)"
+aislinn,long,"Destroy the Dread Rock Privateers, The Awakened (Harkon), the Pirates of Sartosa and The Blessed Dread"
+aislinn,long,"Restore 9 Elven Colonies: Fortress of Dawn, Tower of the Sun, Tower of the Stars, Tor Elasor, Gronti Mingol, Citadel of Dusk, The Star Tower, Great Turtle Isle and Arnheim (owned by you or any High Elf faction)"
+aislinn,long,Fight the Final Battle: The Lost Cache
+aislinn,long,Spend 2000 Influence
+aislinn,story,Reaverwoe: establish an Outpost at Tor Elasor
+aislinn,story,Raidercull: establish an Elven Colony at the Tower of the Sun
+aislinn,story,Piratesbane: destroy the Dread Rock Privateers
+aislinn,story,"Dread Sails in the Sunset: sink the Black Ark that appears, then pick a purge for the Cothiquan Astrolabe (Ulthuan, Cathay, Lustria or the Southlands)"
+aislinn,story,"Treachery Upon the Wind: get all 5 Dragonships. At the 2nd, 3rd and 4th you pick a final-battle ally and gain an Outpost at their capital: Tyrion or Alarielle, Alith Anar or Teclis, Eltharion or Imrik"
+aislinn,story,"Final Battle: The Lost Cache, 3 turns after the 5th Dragonship, with the three allies you picked"
