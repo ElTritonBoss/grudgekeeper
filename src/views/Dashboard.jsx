@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import usePersist from "../hooks/usePersist";
 import { useTheme } from "../context/ThemeContext";
 import { isDone, VICTORIES, VICTORY_COLORS } from "../utils/constants";
@@ -6,11 +6,17 @@ import DiffDots from "../components/DiffDots";
 import PressureBadge from "../components/PressureBadge";
 import CampaignLogTimeline from "../components/CampaignLogTimeline";
 import LordDetails from "../components/LordDetails";
+import VictoryGoals from "../components/VictoryGoals";
+import NextMove from "../components/NextMove";
+import { useCampaignLog } from "../hooks/useCampaignLog";
+import { useLordDetails } from "../hooks/useLordDetails";
+import { matchLog } from "../utils/campaignLog";
+import { goalsFor } from "../utils/goals";
+import { lastTurn } from "../utils/runs";
+import { openChallenges } from "../utils/challenges";
 import { COOP_COLOR } from "../utils/coop";
 
 const DAY = 24 * 60 * 60 * 1000;
-const DETAILS_KEY = "tww3_lordDetails";
-const LOCAL_DETAILS_URL = "/local/lord-details.json";
 
 function sinceText(at) {
     if (!at) return null;
@@ -79,7 +85,7 @@ function SessionLog({ entries, onAdd, onDelete, color }) {
     );
 }
 
-function LordsPanel({ main, extras, allLords, detailsFor, onAdd, onAddMany, onRemove, view, onView, color }) {
+function LordsPanel({ main, extras, allLords, detailsFor, goalsOf, onAdd, onAddMany, onRemove, view, onView, color }) {
     const t = useTheme();
     const [selected, setSelected] = useState(main.lordId);
     const [picking, setPicking] = useState(false);
@@ -148,13 +154,13 @@ function LordsPanel({ main, extras, allLords, detailsFor, onAdd, onAddMany, onRe
                     </div>
                 </div>
             ) : (
-                <LordDetails key={current.lordId} lord={current.lord} details={detailsFor(current.lordId)} goals={current.goals} color={color} showHeroes={!(heroesInRow && current.lordId === main.lordId)} />
+                <LordDetails key={current.lordId} lord={current.lord} details={detailsFor(current.lordId)} goals={goalsOf(current)} color={color} showHeroes={!(heroesInRow && current.lordId === main.lordId)} />
             )}
         </div>
     );
 }
 
-function ExtraLordsRow({ main, extras, detailsFor, color }) {
+function ExtraLordsRow({ main, extras, detailsFor, goalsOf, color }) {
     const t = useTheme();
     return (
         <div style={{ marginTop: 18 }}>
@@ -164,7 +170,7 @@ function ExtraLordsRow({ main, extras, detailsFor, color }) {
                     <div key={l.lordId} style={{ background: t.bg3, border: `1px solid ${color}30`, borderLeft: `3px solid ${color}90`, borderRadius: 10, padding: "14px 16px" }}>
                         <div style={{ fontSize: 17, color: t.text1, marginBottom: 2 }}>{l.lord}</div>
                         <div style={{ fontSize: 11, color: t.text4, marginBottom: 10 }}>{l.faction} · {l.dlcLabel}</div>
-                        <LordDetails lord={l.lord} details={detailsFor(l.lordId)} goals={l.goals} color={color} showHeroes={l.faction !== main.faction} />
+                        <LordDetails lord={l.lord} details={detailsFor(l.lordId)} goals={goalsOf(l)} color={color} showHeroes={l.faction !== main.faction} />
                     </div>
                 ))}
             </div>
@@ -205,10 +211,14 @@ function Label({ children, color }) {
     return <div style={{ fontSize: 9, letterSpacing: 3, color: color ?? t.text4, textTransform: "uppercase", marginBottom: 7 }}>{children}</div>;
 }
 
-function Hero({ camp, coop, onPartners, lords, mode, since, log, onLogAdd, onLogDelete, extras, allLords, detailsFor, onAddLord, onAddLords, onRemoveLord, lordsView, onLordsView, onComplete, onEnd, onStart, onRandom, onOpenRoadmap }) {
+function Hero({ camp, coop, onPartners, lords, mode, since, log, onLogAdd, onLogDelete, extras, allLords, detailsFor, goalsOf, nextMove, turn, onAddLord, onAddLords, onRemoveLord, lordsView, onLordsView, onComplete, onEnd, onStart, onRandom, onOpenRoadmap }) {
     const t = useTheme();
     const [completing, setCompleting] = useState(false);
     const [kills, setKills] = useState("");
+    const [ending, setEnding] = useState(false);
+    const [reached, setReached] = useState("");
+    const [why, setWhy] = useState("");
+    const turnReached = Number(reached) || turn || null;
 
     const active = mode === "active";
     // With faction colours on, the theme already carries a readable accent from the active lord's crest.
@@ -264,6 +274,8 @@ function Hero({ camp, coop, onPartners, lords, mode, since, log, onLogAdd, onLog
                     </div>
                 </div>
 
+                {active && nextMove}
+
                 {camp.note && (
                     <div style={{ fontSize: 14, color: t.text2, fontStyle: "italic", lineHeight: 1.6, borderLeft: `2px solid ${rc}70`, padding: "2px 0 2px 14px", marginBottom: 16 }}>
                         {camp.note}
@@ -290,29 +302,38 @@ function Hero({ camp, coop, onPartners, lords, mode, since, log, onLogAdd, onLog
                         </div>
                         {active && <SessionLog entries={log} onAdd={onLogAdd} onDelete={onLogDelete} color={rc} />}
                     </div>
-                    {active && <LordsPanel main={camp} extras={extras} allLords={allLords} detailsFor={detailsFor} onAdd={onAddLord} onAddMany={onAddLords} onRemove={onRemoveLord} view={lordsView} onView={onLordsView} color={rc} />}
+                    {active && <LordsPanel main={camp} extras={extras} allLords={allLords} detailsFor={detailsFor} goalsOf={goalsOf} onAdd={onAddLord} onAddMany={onAddLords} onRemove={onRemoveLord} view={lordsView} onView={onLordsView} color={rc} />}
                 </div>
 
-                {active && lordsView === "rows" && extras.length > 0 && <ExtraLordsRow main={camp} extras={extras} detailsFor={detailsFor} color={rc} />}
+                {active && lordsView === "rows" && extras.length > 0 && <ExtraLordsRow main={camp} extras={extras} detailsFor={detailsFor} goalsOf={goalsOf} color={rc} />}
                 {active && lordsView === "rows" && extras.length > 0 && <HeroesRow details={detailsFor(camp.lordId)} color={rc} />}
 
                 <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", borderTop: `1px solid ${t.border}`, paddingTop: 16, marginTop: 18 }}>
-                    {active && !completing && (
+                    {active && !completing && !ending && (
                         <>
                             <button onClick={() => setCompleting(true)} style={btn("#4ade80", true)}>🏆 Complete campaign</button>
                             {!coop && <button onClick={onOpenRoadmap} style={btn(t.text3)}>Open in Roadmap</button>}
-                            <button onClick={onEnd} style={{ ...btn(t.text4), marginLeft: "auto" }}>End without completing</button>
+                            <button onClick={() => setEnding(true)} style={{ ...btn(t.text4), marginLeft: "auto" }}>End without completing</button>
                         </>
                     )}
                     {active && completing && (
                         <>
                             <span style={{ fontSize: 12, color: t.text3 }}>Victory:</span>
                             {VICTORIES.map((v) => (
-                                <button key={v} onClick={() => onComplete(v, Number(kills) || null)} style={btn(VICTORY_COLORS[v], true)}>{v}</button>
+                                <button key={v} onClick={() => onComplete(v, Number(kills) || null, turnReached)} style={btn(VICTORY_COLORS[v], true)}>{v}</button>
                             ))}
                             <span style={{ fontSize: 12, color: t.text3, marginLeft: 8 }}>⚔ Lords slain</span>
                             <input type="number" min="0" value={kills} placeholder="0" onChange={(e) => setKills(e.target.value)} style={{ width: 70, fontSize: 13, padding: "8px 10px", borderRadius: 7, background: t.input, border: `1px solid ${t.inputBorder}`, color: "#f97316", fontFamily: "inherit", outline: "none" }} />
-                            <button onClick={() => { setCompleting(false); setKills(""); }} style={{ ...btn(t.text4), marginLeft: "auto" }}>Cancel</button>
+                            <TurnField value={reached} turn={turn} onChange={setReached} />
+                            <button onClick={() => { setCompleting(false); setKills(""); setReached(""); }} style={{ ...btn(t.text4), marginLeft: "auto" }}>Cancel</button>
+                        </>
+                    )}
+                    {active && ending && (
+                        <>
+                            <TurnField value={reached} turn={turn} onChange={setReached} />
+                            <input autoFocus value={why} onChange={(e) => setWhy(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") onEnd(turnReached, why.trim()); }} placeholder="Why stop here? (optional)" style={{ flex: 1, minWidth: 200, fontSize: 13, padding: "8px 10px", borderRadius: 7, background: t.input, border: `1px solid ${t.inputBorder}`, color: t.text1, fontFamily: "inherit", outline: "none" }} />
+                            <button onClick={() => onEnd(turnReached, why.trim())} style={btn(rc, true)}>End campaign</button>
+                            <button onClick={() => setEnding(false)} style={btn(t.text4)}>Keep playing</button>
                         </>
                     )}
                     {!active && (
@@ -328,7 +349,19 @@ function Hero({ camp, coop, onPartners, lords, mode, since, log, onLogAdd, onLog
     );
 }
 
-export default function Dashboard({ roadmap, campaigns, checked, setChecked, activeCampaign, setActiveCampaign, coop, runningCoop, updateCoop, onFocus, activeSince, sessionLog, setSessionLog, onRandom, onOpenRoadmap }) {
+function TurnField({ value, turn, onChange }) {
+    const t = useTheme();
+    return (
+        <label style={{ fontSize: 12, color: t.text3, display: "flex", alignItems: "center", gap: 8 }}>
+            Turn reached
+            <input type="number" min="1" value={value} placeholder={turn ?? "–"} onChange={(e) => onChange(e.target.value)} style={{ width: 70, fontSize: 13, padding: "8px 10px", borderRadius: 7, background: t.input, border: `1px solid ${t.inputBorder}`, color: t.text1, fontFamily: "inherit", outline: "none" }} />
+        </label>
+    );
+}
+
+//   run        the active solo campaign's record (utils/runs.js); a coop campaign keeps the same fields
+//   linedUp    the lord picked on the War Compass to play next
+export default function Dashboard({ roadmap, campaigns, checked, completeLord, activeCampaign, setActiveCampaign, run, updateRun, linedUp, achievements, coop, runningCoop, updateCoop, onFocus, sessionLog, setSessionLog, onRandom, onOpenRoadmap }) {
     const t = useTheme();
 
     // Lords from DLC you don't own only count once they're done.
@@ -342,33 +375,42 @@ export default function Dashboard({ roadmap, campaigns, checked, setChecked, act
     // The campaign on show: the coop one in focus, otherwise the active solo campaign.
     const soloCamp = campaigns.find((e) => e.id === activeCampaign);
     const currentCamp = coop ? campaigns.find((e) => e.lordId === coop.lordId) : soloCamp;
-    // Logs and added lords are kept per campaign: by lord for solo, by campaign id for coop.
-    const campKey = coop?.id ?? currentCamp?.lordId;
+    // Logs, added lords, goals and the next move are kept per campaign.
+    const record = coop ?? run;
+    const campKey = record?.id;
+    const updateRecord = (changes) => (coop ? updateCoop(coop.id, changes) : updateRun(run.id, changes));
 
     // The easiest faction cards still open on the roadmap, other than the faction being played.
     const openCards = roadmap.flatMap((r) => r.entries).filter((e) => !e.complete && !e.needsDlc && e.factionId !== currentCamp?.factionId);
     const currentTier = roadmap.find((r) => r.entries.some((e) => !e.complete && !e.needsDlc));
-    const heroCamp = currentCamp ?? openCards[0];
+    const heroCamp = currentCamp ?? openCards.find((e) => e.lordId === linedUp) ?? openCards[0];
     const heroLords = heroCamp ? campaigns.filter((e) => e.factionId === heroCamp.factionId) : [];
 
     const start = (id) => setActiveCampaign(id);
 
-    // Skill-tree and hero details come from a file built from your own game install
-    // (scripts/refresh-game-data.ps1), picked up from the app's data folder.
-    // The file is a few MB, so it is read from disk each time instead of being kept in localStorage.
-    const [lordDetails, setLordDetails] = useState(null);
-    useEffect(() => {
-        try { localStorage.removeItem(DETAILS_KEY); } catch { /* storage unavailable */ }
-        fetch(LOCAL_DETAILS_URL, { cache: "no-store" })
-            .then((res) => (res.ok ? res.json() : null))
-            .then((data) => {
-                if (data?.format !== "grudgekeeper-lord-details" || typeof data.lords !== "object") return;
-                setLordDetails(data);
-            })
-            .catch(() => {});
-    }, []);
+    // Skills, heroes and goals from your own game files; see useLordDetails.
+    const lordDetails = useLordDetails();
 
-    // Session log entries are kept per lord, newest first.
+    // The campaign's own chronicle, once the logger mod has written one. Coop games aren't logged.
+    const faction = lordDetails?.lords?.[currentCamp?.lordId]?.faction;
+    const ownLog = (logs) => matchLog(logs, coop ? null : run, faction);
+    const { log: chronicle } = useCampaignLog(ownLog, `${campKey}:${faction}`);
+
+    const goalsOf = (lord) => {
+        const goals = goalsFor(lordDetails?.lords?.[lord.lordId], lord.goals);
+        if (!goals) return null;
+        const own = lord.lordId === currentCamp?.lordId;
+        return (
+            <VictoryGoals
+                goals={goals} coop={!!coop} color={heroColor}
+                source={lordDetails?.lords?.[lord.lordId]?.goals ? lordDetails.goalsSource ?? "vanilla" : null}
+                ticks={own ? record?.goals : null} log={own ? chronicle : null}
+                onTick={own && record ? (id, value) => updateRecord({ goals: { ...record.goals, [id]: value } }) : null}
+            />
+        );
+    };
+
+    // Session log entries are kept per campaign, newest first.
     const addLog = (text, turn) => {
         const key = campKey;
         const entry = { id: `log_${Date.now()}`, at: Date.now(), turn, text };
@@ -388,12 +430,17 @@ export default function Dashboard({ roadmap, campaigns, checked, setChecked, act
     const [lordsView, setLordsView] = usePersist("tww3_lordsView", "rows");
     const detailsFor = (id) => lordDetails?.lords?.[id] ?? (lordDetails ? {} : null);
 
-    const complete = (victory, kills) => {
-        if (coop) { updateCoop(coop.id, { endedAt: Date.now(), done: true, victory, kills }); return; }
-        const key = currentCamp.lordId;
-        setChecked((p) => ({ ...p, [key]: kills != null ? { done: true, victory, kills } : { done: true, victory } }));
-        setActiveCampaign(null);
+    const complete = (victory, kills, turn) => {
+        if (coop) updateCoop(coop.id, { endedAt: Date.now(), done: true, victory, kills, turn });
+        else completeLord(currentCamp.lordId, { victory, kills, turn });
     };
+    const end = (turn, note) => {
+        if (coop) updateCoop(coop.id, { endedAt: Date.now(), turn, note });
+        else setActiveCampaign(null, { turn, note });
+    };
+    const log = sessionLog[campKey] ?? [];
+    const turn = lastTurn(record, log, chronicle);
+    const heroColor = (currentCamp && t.faction ? t.accent : null) || heroCamp?.raceColor;
 
     const stats = [
         { label: "Completed", value: done, sub: `of ${total}`, color: "#4ade80" },
@@ -441,20 +488,23 @@ export default function Dashboard({ roadmap, campaigns, checked, setChecked, act
                     onPartners={(partners) => updateCoop(coop.id, { partners })}
                     lords={heroLords}
                     mode={currentCamp ? "active" : "suggest"}
-                    since={sinceText(coop ? coop.startedAt : activeSince?.id === activeCampaign ? activeSince.at : null)}
-                    log={sessionLog[campKey ?? heroCamp.lordId] ?? []}
+                    since={sinceText(record?.startedAt)}
+                    log={log}
                     onLogAdd={addLog}
                     onLogDelete={deleteLog}
                     extras={extras}
                     allLords={campaigns}
                     detailsFor={detailsFor}
+                    goalsOf={goalsOf}
+                    turn={turn}
+                    nextMove={record && <NextMove key={campKey} next={record.next} onSave={(next) => updateRecord({ next })} log={chronicle} entries={log} turn={turn} challenges={coop ? [] : openChallenges(achievements, currentCamp?.lordId)} color={heroColor} />}
                     onAddLord={addLord}
                     onAddLords={addLords}
                     onRemoveLord={removeLord}
                     lordsView={lordsView}
                     onLordsView={setLordsView}
                     onComplete={complete}
-                    onEnd={() => (coop ? updateCoop(coop.id, { endedAt: Date.now() }) : setActiveCampaign(null))}
+                    onEnd={end}
                     onStart={() => start(heroCamp.id)}
                     onRandom={onRandom}
                     onOpenRoadmap={() => onOpenRoadmap(heroCamp.tier)}
@@ -468,7 +518,7 @@ export default function Dashboard({ roadmap, campaigns, checked, setChecked, act
             )}
 
             {coop && <div style={{ fontSize: 12, color: t.text4, lineHeight: 1.6 }}>The live campaign chronicle is off for coop, because the logger mod doesn't record multiplayer games. Use the session log above instead.</div>}
-            {heroCamp && !coop && <CampaignLogTimeline color={(currentCamp && t.faction ? t.accent : null) || heroCamp.raceColor} />}
+            {heroCamp && !coop && <CampaignLogTimeline key={campKey} choose={run ? ownLog : undefined} choiceKey={`${campKey}:${faction}`} lord={currentCamp?.lord} color={heroColor} />}
 
         </div>
     );

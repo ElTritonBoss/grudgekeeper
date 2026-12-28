@@ -17,7 +17,7 @@
 //   ancillary_sets, ancillary_set_ancillary_junctions, ancillary_set_effect_junctions, faction_starting_general_effects,
 //   effect_bundles, effect_bundles_to_effects_junctions, land_units_to_unit_abilites_junctions, unit_abilities
 // plus the English .loc text (local_en.pack, each .loc exported as TSV) and,
-// for legendary hero unlocks, quest items and starting grudges, the campaign scripts from data_script.pack (script/).
+// for legendary hero unlocks, quest items, starting grudges and victory goals, the campaign scripts from data_script.pack (script/).
 //
 // Besides the unit buffs and heroes, each lord gets a "dossier": base stats, lord trait, battle abilities, quest items
 // with their set bonus, starting grudges, the full skill tree and "bestUnits", the units his own trait, items and
@@ -33,6 +33,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { readVictoryGoals } from "./victory-goals.mjs";
 
 const args = process.argv.slice(2);
 const allSkills = args.includes("--all-skills");
@@ -138,7 +139,8 @@ if (missing.length || !loc.size) {
 }
 
 function text(key, depth = 0) {
-    const raw = loc.get(key);
+    // Short keys ({{tr:grn_scrap}}) live among the UI texts.
+    const raw = loc.get(key) ?? loc.get(`ui_text_replacements_localised_text_${key}`);
     if (raw == null || depth > 5) return "";
     return raw.replace(/\{\{tr:([^}]+)\}\}/g, (_, k) => text(k.trim(), depth + 1));
 }
@@ -624,6 +626,37 @@ for (const [key] of loc) {
     if (m) unlockRituals.push([m[1], locText(key)]);
 }
 
+// Immortal Empires victory goals, per faction (or per lord where two lords share one).
+const buildingNames = [...loc.keys()].filter((k) => k.startsWith("building_culture_variants_name_"));
+function buildingName(key) {
+    // The text key ends in the race or faction that builds it. Reskins without a name of their own use the original's.
+    const shared = key.replace(/^wh\d?_(main|dlc\d+|twa\d+|pro\d+)_/, "");
+    for (const match of [(k) => k.startsWith(`building_culture_variants_name_${key}`), (k) => k.endsWith(`_${shared}`)]) {
+        const name = buildingNames.filter(match).map(locText).find((n) => n && !n.includes("{{"));
+        if (name) return name;
+    }
+    return "";
+}
+let victoryGoals = new Map();
+const goalsScript = scripts.find((f) => /main_warhammer[\\/]victory_objectives_config\.lua$/i.test(f));
+if (goalsScript) {
+    try {
+        const { goals, unknown } = readVictoryGoals(fs.readFileSync(goalsScript, "utf8"), {
+            text, clean: cleanText, unitName, buildingName,
+            findGlobal: (name) => scripts.filter((f) => f !== goalsScript).map((f) => fs.readFileSync(f, "utf8"))
+                .find((src) => new RegExp(`^${name}\\s*=\\s*\\{`, "m").test(src)),
+        });
+        victoryGoals = goals;
+        console.log(`Read victory goals for ${goals.size} factions.`);
+        if (unknown.length) console.warn(`Goals not understood: ${unknown.join(", ")}`);
+    } catch (e) { console.warn(`Could not read ${goalsScript}: ${e.message}`); }
+} else console.warn("No script/campaign/main_warhammer/victory_objectives_config.lua in the export; no victory goals.");
+// Which mod, if any, brings its own copy of the goals script (written by merge-mod-tables.mjs).
+let modScripts = {};
+try { modScripts = JSON.parse(fs.readFileSync(path.join(inputDir, "mod-scripts.json"), "utf8")); } catch { /* vanilla export */ }
+const goalsMod = Object.entries(modScripts.files ?? {}).find(([f]) => /main_warhammer\/victory_objectives_config\.lua$/i.test(f))?.[1];
+const goalsSource = goalsMod ?? (modScripts.checked?.length ? `vanilla, checked against ${modScripts.checked.join(", ")}` : "vanilla");
+
 const SKILL_GROUPS = [["Signature", null], ["Personal", /_(self|character|combat|deathblow)_/], ["Army", /_(army|battle)_/], ["Campaign", /_campaign_/]];
 const skillGroup = (nodeKey) => SKILL_GROUPS.slice(1).find(([, re]) => re.test(nodeKey))?.[0] ?? "Signature";
 
@@ -690,6 +723,8 @@ function lordDossier(hit) {
     const own = new Set(assoc ? [assoc] : []);
     const ownName = assoc ? unitName(assoc) : "";
     const dossier = {};
+    const goals = victoryGoals.get(subtype) ?? victoryGoals.get(hit.faction);
+    if (goals) dossier.goals = goals;
 
     if (land) {
         dossier.quote = locText(`unit_description_short_texts_text_${land.short_description_text}`);
@@ -852,7 +887,7 @@ for (const c of candidates) {
 }
 if (extra) console.log(`Added ${extra} starting lords the app doesn't list (keyed by agent subtype).`);
 
-const json = JSON.stringify({ format: "grudgekeeper-lord-details", version: 2, generated: new Date().toISOString(), lords });
+const json = JSON.stringify({ format: "grudgekeeper-lord-details", version: 2, generated: new Date().toISOString(), goalsSource, lords });
 fs.mkdirSync(path.dirname(appDetailsFile), { recursive: true });
 fs.writeFileSync(appDetailsFile, json);
 if (outputArg) fs.writeFileSync(outputArg, json);

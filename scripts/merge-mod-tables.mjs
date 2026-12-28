@@ -13,8 +13,10 @@
 //     loaded wins. Primary keys come from RPFM's schema.
 //   - Rows marked mod_disabled = true remove the row they shadow.
 //   - .loc text works the same way, keyed by "key".
+//   - Scripts (script/**.lua) are not merged by the game: the highest-priority pack's copy wins.
+//     mod-scripts.json in the output lists which files came from a mod, so the builders can say so.
 // Only tables present in the vanilla export are merged; everything else in the vanilla
-// export (campaign scripts, xml) is copied unchanged.
+// export (xml, scripts no mod touches) is copied unchanged.
 
 import fs from "node:fs";
 import os from "node:os";
@@ -172,13 +174,27 @@ for (const [table, vanillaFiles] of vanilla) {
     report.push({ table, modRows, replaced, shadowed, disabled, rows: merged.length });
 }
 
-// copy everything that is not a table (campaign scripts, xml)
-for (const file of walk(vanillaDir)) {
-    if (/\.tsv$/i.test(file)) continue;
-    const dest = path.join(outDir, path.relative(vanillaDir, file));
+// copy everything that is not a table (campaign scripts, xml), then the mods' own scripts on top
+const copy = (file, rel) => {
+    const dest = path.join(outDir, rel);
     fs.mkdirSync(path.dirname(dest), { recursive: true });
     fs.copyFileSync(file, dest);
+};
+for (const file of walk(vanillaDir)) if (!/\.tsv$/i.test(file)) copy(file, path.relative(vanillaDir, file));
+
+const modName = (dir) => path.basename(dir).replace(/^\d+-/, "");
+const modScripts = { checked: [], files: {} };
+for (const dir of modDirs) {
+    if (!fs.existsSync(path.join(dir, "script"))) continue; // exported before scripts were included
+    modScripts.checked.push(modName(dir));
+    for (const file of walk(path.join(dir, "script"))) {
+        const rel = path.relative(dir, file).replaceAll("\\", "/").toLowerCase();
+        if (!rel.endsWith(".lua") || modScripts.files[rel]) continue;
+        copy(file, rel);
+        modScripts.files[rel] = modName(dir);
+    }
 }
+fs.writeFileSync(path.join(outDir, "mod-scripts.json"), JSON.stringify(modScripts, null, 2));
 
 console.log(`Merged ${modDirs.length} mod export(s) into ${report.length} of ${vanilla.size} tables:`);
 for (const r of report.sort((a, b) => b.modRows - a.modRows)) {

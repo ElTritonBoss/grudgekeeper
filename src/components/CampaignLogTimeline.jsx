@@ -5,7 +5,8 @@ import { resultLabel, isVictory, summariseUnits } from "../utils/campaignLog";
 
 // Live campaign chronicle fed by the logger mod (mod/grudgekeeper_logger).
 // Self-contained: it finds and polls the log itself.
-//   campaignId  show this campaign's log instead of the most recent one
+//   choose, choiceKey  which log to show (see useCampaignLog); the most recent one if left out
+//   lord        whose campaign it is, for when it has no log yet
 //   color       accent colour (defaults to the theme accent)
 //   maxHeight   height of the scrolling timeline
 
@@ -127,12 +128,12 @@ function Armies({ log, color }) {
     });
 }
 
-export default function CampaignLogTimeline({ campaignId, color, maxHeight = 420 }) {
+export default function CampaignLogTimeline({ choose, choiceKey = "", lord, color, maxHeight = 420 }) {
     const t = useTheme();
     const accent = color ?? t.accent;
     const [picked, setPicked] = useState(null);
     const [filter, setFilter] = useState("all");
-    const { log: view, campaigns, status } = useCampaignLog(picked ?? campaignId);
+    const { log: view, campaigns, status } = useCampaignLog(picked ? () => picked : choose, picked ?? choiceKey);
 
     const byTurn = useMemo(() => {
         if (!view) return [];
@@ -148,13 +149,27 @@ export default function CampaignLogTimeline({ campaignId, color, maxHeight = 420
     const box = { borderRadius: 12, border: `1px solid ${t.border}`, background: t.bg3, padding: "16px 18px" };
     const label = { fontSize: 9, letterSpacing: 3, color: t.text4, textTransform: "uppercase", marginBottom: 8 };
 
+    const picker = (prompt) => campaigns.length > 0 && (
+        <select value={prompt ? "" : view.id} onChange={(e) => setPicked(e.target.value)} style={{ fontSize: 12, padding: "6px 8px", borderRadius: 7, background: t.input, border: `1px solid ${t.inputBorder}`, color: t.text2, fontFamily: "inherit" }}>
+            {prompt && <option value="">{prompt}</option>}
+            {campaigns.map((c) => (
+                <option key={c.id} value={c.id}>
+                    {c.factionName ?? c.id}{c.startedAt ? ` · ${new Date(c.startedAt).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}` : ""}
+                </option>
+            ))}
+        </select>
+    );
+
     if (status !== "ready" || !view) {
         return (
             <div style={box}>
-                <div style={label}>⚔ Campaign chronicle</div>
+                <div style={{ display: "flex", justifyContent: "space-between", gap: 12 }}>
+                    <div style={label}>⚔ Campaign chronicle</div>
+                    {status === "none" && picker("Show another campaign's")}
+                </div>
                 <div style={{ fontSize: 13, color: t.text3, lineHeight: 1.6 }}>
                     {status === "loading" && "Looking for campaign logs…"}
-                    {status === "none" && "No campaign log yet. Enable the Grudgekeeper Logger mod in the launcher and play a turn; battles, lords and settlements will appear here live."}
+                    {status === "none" && `No chronicle ${lord ? `of ${lord}'s campaign ` : ""}yet. Enable the Grudgekeeper Logger mod in the launcher and play a turn; battles, lords and settlements will appear here live.`}
                     {status === "unavailable" && "Campaign logs can only be read in the desktop app."}
                 </div>
             </div>
@@ -174,15 +189,7 @@ export default function CampaignLogTimeline({ campaignId, color, maxHeight = 420
                     </div>
                     {view.leader?.name && <div style={{ fontSize: 12, color: t.text3 }}>{view.leader.name} · started {timeOf(view.startedAt)}</div>}
                 </div>
-                {campaigns.length > 1 && (
-                    <select value={picked ?? view.id ?? ""} onChange={(e) => setPicked(e.target.value)} style={{ fontSize: 12, padding: "6px 8px", borderRadius: 7, background: t.input, border: `1px solid ${t.inputBorder}`, color: t.text2, fontFamily: "inherit" }}>
-                        {campaigns.map((c) => (
-                            <option key={c.id} value={c.id}>
-                                {c.factionName ?? c.id}{c.startedAt ? ` · ${new Date(c.startedAt).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}` : ""}
-                            </option>
-                        ))}
-                    </select>
-                )}
+                {campaigns.length > 1 && picker()}
             </div>
 
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 14 }}>

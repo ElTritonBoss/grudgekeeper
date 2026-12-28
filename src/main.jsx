@@ -6,8 +6,10 @@ import '@fontsource/cinzel/latin-700.css'
 import './index.css'
 import App from './App'
 import { migrateProgress } from './utils/progress'
+import { migrateRuns } from './utils/runs'
 
 migrateProgress()
+migrateRuns()
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>

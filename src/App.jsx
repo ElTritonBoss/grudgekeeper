@@ -12,6 +12,8 @@ import { PROGRESS_KEY } from "./utils/progress";
 import { OWNED_KEY, buildProducts, buildRequirements } from "./utils/dlc";
 import { ACHIEVEMENTS_KEY, useAchievementStamps } from "./utils/achievements";
 import { COOP_KEY, COOP_COLOR, isRunning, newCoop } from "./utils/coop";
+import { RUNS_KEY, isRunningRun, isMisclick, newRun, bestProgress } from "./utils/runs";
+import { hasData, listBackups, snapshot, startAutoBackup } from "./utils/backup";
 
 import Dashboard from "./views/Dashboard";
 import RoadmapView from "./views/RoadmapView";
@@ -29,6 +31,8 @@ import Motif from "./components/Motif";
 import DlcView from "./views/DlcView";
 import Achievements from "./views/Achievements";
 import Compare from "./views/Compare";
+import PastCampaigns from "./views/PastCampaigns";
+import Backups from "./components/Backups";
 
 export default function App() {
 
@@ -36,12 +40,14 @@ export default function App() {
   const [view, setView] = usePersist("tww3_view", "dashboard");
   const [checked, setChecked] = usePersist(PROGRESS_KEY, {});
   const [activeTier, setActiveTier] = usePersist("tww3_activeTier", 1);
+  const [roadmapMode, setRoadmapMode] = usePersist("tww3_roadmapMode", "tiers");
   const [activeCampaign, setActiveSolo] = usePersist("tww3_activeCampaign", null);
   const [coop, setCoop] = usePersist(COOP_KEY, []);
   // Which running campaign the app is showing: a coop campaign's id, or null for the solo one.
   const [focusId, setFocusId] = usePersist("tww3_focus", null);
   const [starting, setStarting] = useState(null);
-  const [activeSince, setActiveSince] = usePersist("tww3_activeSince", null);
+  // Every solo campaign ever started; the running one belongs to activeCampaign.
+  const [runs, setRuns] = usePersist(RUNS_KEY, []);
   const [sessionLog, setSessionLog] = usePersist("tww3_sessionLog", {});
   const [customList, setCustomList] = usePersist("tww3_customList", []);
   const [globalNotes, setGlobalNotes] = usePersist("tww3_notes", []);
@@ -49,12 +55,23 @@ export default function App() {
   const [ownedDlc, setOwnedDlc] = usePersist(OWNED_KEY, {});
   const [achievements, setAchievements] = usePersist(ACHIEVEMENTS_KEY, []);
   const [compareIds, setCompareIds] = usePersist("tww3_compare", []);
+  // The lord lined up on the War Compass to play next.
+  const [linedUp, setLinedUp] = usePersist("tww3_linedUp", null);
   const [showPicker, setShowPicker] = useState(false);
+  const [showBackups, setShowBackups] = useState(false);
+  const [backupError, setBackupError] = useState(null);
 
-  // Remember when the current active campaign was started, for the Dashboard.
   useEffect(() => {
-    if (activeCampaign && activeSince?.id !== activeCampaign) setActiveSince({ id: activeCampaign, at: Date.now() });
-  }, [activeCampaign]);
+    // An empty app with backups on disk has lost its saves: offer them straight away.
+    if (!hasData(snapshot())) listBackups().then((r) => { if (r.backups.length) setShowBackups(true); }).catch(() => {});
+    return startAutoBackup(setBackupError);
+  }, []);
+
+  const activeRun = runs.find((r) => isRunningRun(r) && r.lordId === activeCampaign) ?? null;
+  // The active campaign always has a run on record.
+  useEffect(() => {
+    if (activeCampaign) setRuns((l) => (l.some((r) => isRunningRun(r) && r.lordId === activeCampaign) ? l : [...l, newRun(activeCampaign)]));
+  }, [activeCampaign, activeRun?.id]);
 
   const { data: roadmapCsv, loading: loadingRoadmap } = useCSV("/data/roadmap.csv");
   const { data: stylesCsv, loading: loadingStyles } = useCSV("/data/styles.csv");
@@ -69,8 +86,71 @@ export default function App() {
   const roadmap = buildRoadmap(campaigns, checked);
   const races = loadingRaces ? [] : buildRaces(racesCsv);
 
-  // Starting a solo campaign from anywhere also brings it into view.
-  const setActiveCampaign = (id) => { setActiveSolo(id); if (id) setFocusId(null); };
+  // Starting a solo campaign from anywhere also brings it into view. The one it replaces, or the
+  // one being stopped, goes to Past Campaigns as ended early.
+  const setActiveCampaign = (id, ending = {}) => {
+    if (id !== activeCampaign) {
+      setRuns((l) => [
+        ...l.filter((r) => !(isRunningRun(r) && !ending.turn && !ending.note && isMisclick(r, sessionLog[r.id])))
+          .map((r) => (isRunningRun(r) ? { ...r, ...ending, result: "ended", endedAt: Date.now() } : r)),
+        ...(id ? [newRun(id)] : []),
+      ]);
+      setActiveSolo(id);
+      if (id && id === linedUp) setLinedUp(null);
+    }
+    if (id) setFocusId(null);
+  };
+  // Finishing a lord, from any page: ticks him off and closes his run (or records one, if he wasn't active).
+  const completeLord = (lordId, { victory, kills = null, turn = null }) => {
+    const won = { result: "won", victory, kills, endedAt: Date.now(), ...(turn && { turn }) };
+    setChecked((p) => ({ ...p, [lordId]: bestProgress(p[lordId], { victory, kills }) }));
+    setRuns((l) => (l.some((r) => isRunningRun(r) && r.lordId === lordId)
+      ? l.map((r) => (isRunningRun(r) && r.lordId === lordId ? { ...r, ...won } : r))
+      : [...l, newRun(lordId, { startedAt: null, ...won })]));
+    if (activeCampaign === lordId) setActiveSolo(null);
+  };
+  // Undoing a tick: a run that was only recorded by that tick goes with it, a played one counts as ended early.
+  const uncompleteLord = (lordId) => {
+    setChecked((p) => { const n = { ...p }; delete n[lordId]; return n; });
+    setRuns((l) => l.filter((r) => !(r.lordId === lordId && r.result === "won" && !r.startedAt && !r.manual))
+      .map((r) => (r.lordId === lordId && r.result === "won" ? { ...r, result: "ended", victory: null } : r)));
+  };
+  const setLordKills = (lordId, kills) => {
+    setChecked((p) => ({ ...p, [lordId]: { ...p[lordId], kills } }));
+    setRuns((l) => {
+      const last = l.filter((r) => r.lordId === lordId && r.result === "won").at(-1);
+      return last ? l.map((r) => (r === last ? { ...r, kills } : r)) : l;
+    });
+  };
+  const updateRun = (id, changes) => setRuns((l) => l.map((r) => (r.id === id ? { ...r, ...changes } : r)));
+  // Correcting a run in the history. Changing how it ended also changes whether the lord is ticked off.
+  const editRun = (run, changes) => {
+    updateRun(run.id, changes);
+    if (!("result" in changes)) return;
+    const wins = runs.map((r) => (r.id === run.id ? { ...r, ...changes } : r)).filter((r) => r.lordId === run.lordId && r.result === "won");
+    if (changes.result === "won") setChecked((p) => ({ ...p, [run.lordId]: wins.reduce(bestProgress, null) }));
+    else if (run.result === "won") setChecked((p) => {
+      const n = { ...p };
+      if (wins.length) n[run.lordId] = wins.reduce(bestProgress, null); else delete n[run.lordId];
+      return n;
+    });
+  };
+  const editCoop = (run, { result, ...changes }) => updateCoop(run.id, result ? { ...changes, done: result === "won" } : changes);
+  const dropLog = (id) => setSessionLog((p) => { const n = { ...p }; delete n[id]; return n; });
+  const removeRun = (id) => { setRuns((l) => l.filter((r) => r.id !== id)); dropLog(id); };
+  // A run added by hand. A win also ticks the lord off.
+  const addRun = (run) => {
+    setRuns((l) => [...l, newRun(run.lordId, { ...run, manual: true })]);
+    if (run.result === "won") setChecked((p) => ({ ...p, [run.lordId]: bestProgress(p[run.lordId], run) }));
+  };
+  const resumeRun = (run) => {
+    const other = campaigns.find((c) => c.id === activeCampaign);
+    if (other && !window.confirm(`${other.lord} is your active campaign. Resume this one instead? ${other.lord}'s run goes to Past Campaigns.`)) return;
+    setRuns((l) => l.map((r) => (r.id === run.id ? { ...r, result: null, victory: null, endedAt: null, startedAt: r.startedAt ?? Date.now() }
+      : isRunningRun(r) ? { ...r, result: "ended", endedAt: Date.now() } : r)));
+    setActiveSolo(run.lordId);
+    openCampaign(null);
+  };
   const runningCoop = coop.filter(isRunning);
   const focusCoop = runningCoop.find((c) => c.id === focusId) ?? null;
   const updateCoop = (id, changes) => setCoop((l) => l.map((c) => (c.id === id ? { ...c, ...changes } : c)));
@@ -83,8 +163,9 @@ export default function App() {
   };
   const removeCoop = (id) => {
     setCoop((l) => l.filter((c) => c.id !== id));
-    setSessionLog((p) => { const n = { ...p }; delete n[id]; return n; });
+    dropLog(id);
   };
+  const resumeCoop = (id) => { updateCoop(id, { endedAt: null, done: false, victory: null, kills: null }); openCampaign(id); };
   const startProps = { campaigns, activeCampaign, runningCoop, onStart: setStarting };
 
   const activeSolo = campaigns.find((e) => e.id === activeCampaign);
@@ -104,7 +185,7 @@ export default function App() {
   const playable = campaigns.filter((c) => c.owned || isDone(checked[c.lordId]));
   const done = playable.filter((c) => isDone(checked[c.lordId])).length;
   const total = playable.length;
-  const earned = useAchievementStamps(achievements, setAchievements, campaigns, checked);
+  const earned = useAchievementStamps(achievements, setAchievements, campaigns, checked, runs);
   const lockedLords = campaigns.length - playable.length;
   const pct = total > 0 ? Math.round((done / total) * 100) : 0;
 
@@ -115,6 +196,7 @@ export default function App() {
     { id: "browser", icon: "⚔", label: "Faction Browser" },
     { id: "mylist", icon: "🗒", label: "My List", badge: customList.filter((e) => !e.done).length },
     { id: "notes", icon: "✎", label: "Notes", badge: globalNotes.length || null },
+    { id: "history", icon: "⏳", label: "Past Campaigns", badge: runs.length + coop.length - runs.filter(isRunningRun).length - runningCoop.length || null },
     { id: "achievements", icon: "🏅", label: "Achievements", badge: achievements.length ? `${earned}/${achievements.length}` : null },
     { id: "compare", icon: "⚖", label: "Compare" },
     { id: "statistics", icon: "🗠", label: "Statistics" },
@@ -187,9 +269,9 @@ export default function App() {
           {view === "roadmap" && (
             <div style={{ borderTop: `1px solid ${theme.border}`, paddingTop: 8, paddingBottom: 8 }}>
               {roadmap.map((r) => {
-                const isAct = activeTier === r.tier;
+                const isAct = activeTier === r.tier && roadmapMode === "tiers";
                 return (
-                  <button key={r.tier} onClick={() => setActiveTier(r.tier)} style={{ width: "100%", background: isAct ? r.tierBg : "transparent", border: "none", borderLeft: isAct ? `3px solid ${r.tierColor}` : "3px solid transparent", cursor: "pointer", padding: "8px 20px", display: "flex", gap: 8, alignItems: "center", textAlign: "left" }}>
+                  <button key={r.tier} onClick={() => { setActiveTier(r.tier); setRoadmapMode("tiers"); }} style={{ width: "100%", background: isAct ? r.tierBg : "transparent", border: "none", borderLeft: isAct ? `3px solid ${r.tierColor}` : "3px solid transparent", cursor: "pointer", padding: "8px 20px", display: "flex", gap: 8, alignItems: "center", textAlign: "left" }}>
                     <div style={{ width: 20, height: 20, borderRadius: "50%", background: isAct ? r.tierBg : "transparent", border: `1px solid ${isAct ? r.tierColor + "60" : theme.border}`, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 10, color: isAct ? r.tierColor : theme.text4, flexShrink: 0 }}>{r.tier}</div>
                     <div>
                       <div style={{ fontSize: 10, letterSpacing: 1, color: isAct ? r.tierColor : theme.text3, textTransform: "uppercase" }}>{r.tierLabel}</div>
@@ -231,6 +313,14 @@ export default function App() {
             </button>
 
             <button
+              onClick={() => setShowBackups(true)}
+              title={backupError ? "Backups aren't being saved. Click to see why." : "Backups: saved automatically every day"}
+              style={{ padding: "7px 10px", borderRadius: 8, cursor: "pointer", background: backupError ? "rgba(239,68,68,0.15)" : "transparent", border: `1px solid ${backupError ? "#ef4444" : theme.border}`, fontSize: 14, lineHeight: 1, flexShrink: 0 }}
+            >
+              💾
+            </button>
+
+            <button
               onClick={() => setFactionColours(!factionColours)}
               title={factionColours ? "Faction colours on: the app follows your active campaign's colours" : "Faction colours off"}
               style={{ padding: "7px 10px", borderRadius: 8, cursor: "pointer", background: factionColours ? theme.accentGlow : "transparent", border: `1px solid ${factionColours ? theme.accent + "70" : theme.border}`, fontSize: 14, lineHeight: 1, flexShrink: 0, opacity: factionColours ? 1 : 0.6 }}
@@ -258,6 +348,7 @@ export default function App() {
               onClose={() => setShowPicker(false)}
             />
           )}
+          {showBackups && <Backups error={backupError} campaigns={campaigns} onClose={() => setShowBackups(false)} />}
           {starting && (
             <StartCampaign
               camp={starting}
@@ -271,16 +362,17 @@ export default function App() {
           )}
           {motifRace && <div style={{ flexShrink: 0, borderBottom: `1px solid ${theme.border}` }}><Motif race={motifRace} color={theme.accent2} opacity={0.35} /></div>}
           <div key={view} className="gk-view" style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden" }}>
-          {view === "dashboard" && <Dashboard roadmap={roadmap} campaigns={campaigns} checked={checked} setChecked={setChecked} activeCampaign={activeCampaign} setActiveCampaign={setActiveCampaign} coop={focusCoop} runningCoop={runningCoop} updateCoop={updateCoop} onFocus={setFocusId} activeSince={activeSince} sessionLog={sessionLog} setSessionLog={setSessionLog} onRandom={() => setShowPicker(true)} onOpenRoadmap={(tier) => { setActiveTier(tier); setView("roadmap"); }} />}
-          {view === "roadmap" && <RoadmapView roadmap={roadmap} checked={checked} setChecked={setChecked} activeCampaign={activeCampaign} setActiveCampaign={setActiveCampaign} activeTier={activeTier} setActiveTier={setActiveTier} />}
-          {view === "allfactions" && <AllFactions campaigns={campaigns} checked={checked} setChecked={setChecked} activeCampaign={activeCampaign} setActiveCampaign={setActiveCampaign} runningCoop={runningCoop} onStart={setStarting} />}
+          {view === "dashboard" && <Dashboard roadmap={roadmap} campaigns={campaigns} checked={checked} completeLord={completeLord} activeCampaign={activeCampaign} setActiveCampaign={setActiveCampaign} run={activeRun} updateRun={updateRun} linedUp={linedUp} achievements={achievements} coop={focusCoop} runningCoop={runningCoop} updateCoop={updateCoop} onFocus={setFocusId} sessionLog={sessionLog} setSessionLog={setSessionLog} onRandom={() => setShowPicker(true)} onOpenRoadmap={(tier) => { setActiveTier(tier); setRoadmapMode("tiers"); setView("roadmap"); }} />}
+          {view === "roadmap" && <RoadmapView mode={roadmapMode} setMode={setRoadmapMode} roadmap={roadmap} campaigns={campaigns} runs={runs} linedUp={linedUp} setLinedUp={setLinedUp} onStart={setStarting} checked={checked} completeLord={completeLord} uncompleteLord={uncompleteLord} setLordKills={setLordKills} activeCampaign={activeCampaign} setActiveCampaign={setActiveCampaign} activeTier={activeTier} setActiveTier={setActiveTier} />}
+          {view === "allfactions" && <AllFactions campaigns={campaigns} checked={checked} completeLord={completeLord} uncompleteLord={uncompleteLord} activeCampaign={activeCampaign} runningCoop={runningCoop} onStart={setStarting} />}
           {view === "browser" && <FactionBrowser races={races} customList={customList} setCustomList={setCustomList} {...startProps} />}
           {view === "mylist" && <MyList customList={customList} setCustomList={setCustomList} {...startProps} />}
           {view === "notes" && <Notes notes={globalNotes} setNotes={setGlobalNotes} />}
-          {view === "statistics" && <Statistics campaigns={campaigns} checked={checked} customList={customList} coop={coop} onOpenCoop={openCampaign} onResumeCoop={(id) => { updateCoop(id, { endedAt: null, done: false, victory: null, kills: null }); openCampaign(id); }} onRemoveCoop={removeCoop} />}
+          {view === "statistics" && <Statistics campaigns={campaigns} checked={checked} customList={customList} />}
+          {view === "history" && <PastCampaigns runs={runs} coop={coop} campaigns={campaigns} sessionLog={sessionLog} onOpen={openCampaign} onAdd={addRun} onUpdate={(r, changes) => (r.coop ? editCoop(r, changes) : editRun(r, changes))} onResume={(r) => (r.coop ? resumeCoop(r.id) : resumeRun(r))} onRemove={(r) => (r.coop ? removeCoop(r.id) : removeRun(r.id))} />}
           {view === "units" && <Units races={races} />}
           {view === "dlc" && <DlcView products={dlc.products} requirements={dlc.requirements} owned={ownedDlc} setOwned={setOwnedDlc} campaigns={campaigns} checked={checked} />}
-          {view === "achievements" && <Achievements achievements={achievements} setAchievements={setAchievements} campaigns={campaigns} checked={checked} />}
+          {view === "achievements" && <Achievements achievements={achievements} setAchievements={setAchievements} campaigns={campaigns} checked={checked} runs={runs} activeCampaign={activeCampaign} />}
           {view === "compare" && <Compare roadmap={roadmap} campaigns={campaigns} checked={checked} compareIds={compareIds} setCompareIds={setCompareIds} activeCampaign={activeCampaign} setActiveCampaign={setActiveCampaign} />}
           </div>
         </div>

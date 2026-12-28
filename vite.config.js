@@ -6,6 +6,7 @@ import path from "node:path";
 import { createRequire } from "node:module";
 
 const { campaignLogsHandler } = createRequire(import.meta.url)("./campaign-logs.cjs");
+const { backupsHandler } = createRequire(import.meta.url)("./backups.cjs");
 
 // Same location electron-main.js serves the local game-data files from.
 const appData = process.env.APPDATA ?? (process.platform === "darwin"
@@ -26,6 +27,8 @@ function localGameData() {
         });
       });
       server.middlewares.use("/local/campaign-logs", campaignLogsHandler);
+      // Kept apart from the installed app's backups.
+      server.middlewares.use("/local/backups", backupsHandler(path.join(localDir, "backups-dev")));
     },
   };
 }

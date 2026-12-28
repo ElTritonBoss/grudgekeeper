@@ -1,9 +1,8 @@
 import { useTheme } from "../context/ThemeContext";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell, PieChart, Pie } from "recharts";
-import CoopHistory from "../components/CoopHistory";
 import { isDone, getVictory, getKills, VICTORY_COLORS, TIERS } from "../utils/constants";
 
-export default function Statistics({ campaigns, checked, customList, coop, onOpenCoop, onResumeCoop, onRemoveCoop }) {
+export default function Statistics({ campaigns, checked, customList }) {
     const t = useTheme();
 
     const allEntries = campaigns.map(e => ({
@@ -71,8 +70,6 @@ export default function Statistics({ campaigns, checked, customList, coop, onOpe
         <div style={{ padding: "34px 42px", overflowY: "auto", height: "100%", boxSizing: "border-box" }}>
             <div style={{ fontSize: 10, letterSpacing: 5, color: t.text4, textTransform: "uppercase", marginBottom: 6 }}>Analytics</div>
             <h2 style={{ fontSize: 26, color: t.text1, fontWeight: "normal", margin: "0 0 26px" }}>Statistics</h2>
-
-            <CoopHistory coop={coop} campaigns={campaigns} onOpen={onOpenCoop} onResume={onResumeCoop} onRemove={onRemoveCoop} />
 
             <div style={{ display: "grid", gridTemplateColumns: "repeat(4,1fr)", gap: 14, marginBottom: 28 }}>
                 {[

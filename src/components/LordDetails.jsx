@@ -87,6 +87,7 @@ function Overview({ details, goals, color, panel, row }) {
                     ))}
                 </div>
             )}
+            {goals && <div style={panel}>{goals}</div>}
             {(details.bio || details.blurb) && (
                 <div style={{ ...panel, fontSize: 12, color: t.text3, lineHeight: 1.6 }}>
                     {details.blurb && <div style={{ marginBottom: details.bio ? 6 : 0 }}>{details.blurb}</div>}
@@ -134,20 +135,6 @@ function Overview({ details, goals, color, panel, row }) {
                 <div style={panel}>
                     <Label color={color}>Unlocking this lord</Label>
                     <div style={{ fontSize: 12, color: t.text2, lineHeight: 1.55 }}>{details.unlock}</div>
-                </div>
-            )}
-            {goals && (
-                <div style={panel}>
-                    <Label color={color}>Victory goals · Immortal Empires</Label>
-                    {[["short", "Short victory"], ["long", "Long victory (after the short one)"], ["story", "Campaign story · in order"]].map(([id, title]) => goals[id]?.length > 0 && (
-                        <div key={id} style={row}>
-                            <div style={{ fontSize: 13, color, marginBottom: 2 }}>{title}</div>
-                            <Bullets lines={goals[id]} color={color} />
-                        </div>
-                    ))}
-                    <div style={{ fontSize: 11, color: t.text4, fontStyle: "italic", lineHeight: 1.5, paddingTop: 8, borderTop: `1px solid ${t.border}` }}>
-                        From the game's campaign scripts. Checked against SFO Grimhammer 3: it doesn't change the victory goals{goals.story?.length > 0 && " or this story"}.
-                    </div>
                 </div>
             )}
         </div>
@@ -293,6 +280,7 @@ function SkillTree({ details, color, panel, row }) {
     );
 }
 
+// goals: the lord's <VictoryGoals>, if he has any.
 export default function LordDetails({ lord, details, goals = null, color, showHeroes = true }) {
     const t = useTheme();
     const panel = { background: t.bg2, border: `1px solid ${t.border}`, borderRadius: 9, padding: "14px 16px" };
@@ -301,6 +289,8 @@ export default function LordDetails({ lord, details, goals = null, color, showHe
 
     if (!details) {
         return (
+            <>
+            {goals && <div style={{ ...panel, marginBottom: 12 }}>{goals}</div>}
             <div style={{ ...panel, display: "flex", flexDirection: "column", gap: 10, alignItems: "flex-start", justifyContent: "center" }}>
                 <Label color={color}>Lord details</Label>
                 <div style={{ fontSize: 13, color: t.text3, lineHeight: 1.65 }}>
@@ -308,11 +298,12 @@ export default function LordDetails({ lord, details, goals = null, color, showHe
                     Run <code>scripts\refresh-game-data.ps1</code> once and they'll show up here. The data stays on this PC.
                 </div>
             </div>
+            </>
         );
     }
 
     const tabs = [
-        details.trait || details.stats || details.abilities?.length ? ["overview", "Overview"] : null,
+        details.trait || details.stats || details.abilities?.length || goals ? ["overview", "Overview"] : null,
         details.bestUnits?.length ? ["best", "Best units"] : null,
         details.items?.length ? ["items", "Items & quests"] : null,
         details.skills?.length ? ["skills", "Skill tree"] : null,

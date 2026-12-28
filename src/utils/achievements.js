@@ -9,11 +9,13 @@ export const ACHIEVEMENTS_KEY = "tww3_achievements";
 //   faction – finish every lord of a faction
 //   count   – finish N campaigns (optionally with a given victory or better)
 //   kills   – slay N lords in total across finished campaigns
+//   run     – win a campaign as one lord by turn N (from the runs in Past Campaigns)
 export const RULES = [
     { id: "count", label: "Finish a number of campaigns" },
     { id: "lord", label: "Finish a specific lord" },
     { id: "faction", label: "Finish every lord of a faction" },
     { id: "kills", label: "Slay a number of lords in total" },
+    { id: "run", label: "Win as a lord by a certain turn" },
     { id: "manual", label: "Tick it off myself" },
 ];
 
@@ -34,7 +36,7 @@ export const PRESETS = [
 const victoryOk = (val, min) => !min || VICTORIES.indexOf(getVictory(val)) >= VICTORIES.indexOf(min);
 
 // { have, need } for an achievement against the current progress.
-export function achievementProgress(a, campaigns, checked) {
+export function achievementProgress(a, campaigns, checked, runs = []) {
     const done = campaigns.filter((c) => isDone(checked[c.lordId]));
     switch (a.rule) {
         case "lord": {
@@ -49,6 +51,8 @@ export function achievementProgress(a, campaigns, checked) {
             return { have: done.filter((c) => victoryOk(checked[c.lordId], a.victory)).length, need: a.count || 1 };
         case "kills":
             return { have: done.reduce((sum, c) => sum + (getKills(checked[c.lordId]) ?? 0), 0), need: a.count || 1 };
+        case "run":
+            return { have: runs.some((r) => r.result === "won" && r.lordId === a.target && r.turn && r.turn <= a.count && victoryOk(r, a.victory)) ? 1 : 0, need: 1 };
         default:
             return { have: a.manualDone ? 1 : 0, need: 1 };
     }
@@ -71,14 +75,18 @@ export function describe(a, campaigns) {
         }
         case "count": return `Finish ${a.count} ${a.count === 1 ? "campaign" : "campaigns"}${vic}`;
         case "kills": return `Slay ${a.count} enemy lords across your finished campaigns`;
+        case "run": {
+            const c = campaigns.find((x) => x.lordId === a.target);
+            return `Win a campaign as ${c?.lord ?? "a lord"}${vic} by turn ${a.count}`;
+        }
         default: return a.note || "Tick this off yourself when you've done it";
     }
 }
 
 // Stamp the date an achievement was first earned (and clear it if progress is undone).
 // Returns how many are earned right now.
-export function useAchievementStamps(achievements, setAchievements, campaigns, checked) {
-    const state = achievements.map((a) => isEarned(achievementProgress(a, campaigns, checked)));
+export function useAchievementStamps(achievements, setAchievements, campaigns, checked, runs) {
+    const state = achievements.map((a) => isEarned(achievementProgress(a, campaigns, checked, runs)));
     const key = state.join(",");
     useEffect(() => {
         if (!campaigns.length) return;
