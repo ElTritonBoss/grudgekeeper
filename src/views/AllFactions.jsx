@@ -1,13 +1,11 @@
 import { useState } from "react";
 import { useTheme } from "../context/ThemeContext";
-import { save } from "../hooks/usePersist";
-import { PROGRESS_KEY } from "../utils/progress";
-import { isDone, getVictory, getKills, VICTORIES, VICTORY_COLORS } from "../utils/constants";
+import { isDone, getVictory, VICTORIES, VICTORY_COLORS } from "../utils/constants";
 import DiffDots from "../components/DiffDots";
 import Tag from "../components/Tag";
 import { StartButton } from "../components/StartCampaign";
 
-export default function AllFactions({ campaigns, checked, setChecked, activeCampaign, setActiveCampaign, runningCoop, onStart }) {
+export default function AllFactions({ campaigns, checked, completeLord, uncompleteLord, activeCampaign, runningCoop, onStart }) {
     const t = useTheme();
     const [filter, setFilter] = useState("alle");
     const [sortBy, setSortBy] = useState("faction");
@@ -16,24 +14,10 @@ export default function AllFactions({ campaigns, checked, setChecked, activeCamp
     const allEntries = campaigns;
     const getKey = (entry) => entry.lordId;
 
+    // The finished lord's campaign is over; the faction card moves on to the next lord.
     const completeWithVictory = (key, victory) => {
-        setChecked((p) => {
-            const n = { ...p, [key]: { done: true, victory } };
-            save(PROGRESS_KEY, n);
-            return n;
-        });
-        // The finished lord's campaign is over; the faction card moves on to the next lord.
-        if (activeCampaign === key) { save("tww3_activeCampaign", null); setActiveCampaign(null); }
+        completeLord(key, { victory });
         setVictoryModal(null);
-    };
-
-    const uncomplete = (key) => {
-        setChecked((p) => {
-            const n = { ...p };
-            delete n[key];
-            save(PROGRESS_KEY, n);
-            return n;
-        });
     };
 
     let entries = allEntries.filter((e) => {
@@ -94,7 +78,7 @@ export default function AllFactions({ campaigns, checked, setChecked, activeCamp
                     const isPlaying = activeCampaign === e.id;
                     return (
                         <div key={e.id} style={{ display: "grid", gridTemplateColumns: "24px 165px 150px 108px 86px 76px 1fr 140px", gap: 10, padding: "10px 10px", alignItems: "center", borderBottom: `1px solid ${t.border}`, background: isPlaying ? `${e.tierColor}08` : "transparent", opacity: done ? 0.58 : !e.owned ? 0.5 : 1, borderRadius: 5 }}>
-                            <div onClick={() => { if (done) { uncomplete(key); } else { setVictoryModal({ key, faction: `${e.faction} – ${e.lord}` }); } }} style={{ width: 20, height: 20, borderRadius: 4, cursor: "pointer", border: `1px solid ${done ? "#4ade80" : t.inputBorder}`, background: done ? "rgba(74,222,128,0.15)" : "transparent", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 11, color: "#4ade80" }}>{done && "✓"}</div>
+                            <div onClick={() => { if (done) { uncompleteLord(key); } else { setVictoryModal({ key, faction: `${e.faction} – ${e.lord}` }); } }} style={{ width: 20, height: 20, borderRadius: 4, cursor: "pointer", border: `1px solid ${done ? "#4ade80" : t.inputBorder}`, background: done ? "rgba(74,222,128,0.15)" : "transparent", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 11, color: "#4ade80" }}>{done && "✓"}</div>
                             <div style={{ fontSize: 13, color: done ? t.text5 : t.text1, textDecoration: done ? "line-through" : "none" }}>{e.faction}</div>
                             <div style={{ fontSize: 12, color: e.tierColor }}><span style={{ fontSize: 10, color: t.text4, marginRight: 5 }}>{e.queue}.</span>{e.lord}</div>
                             <span style={{ fontSize: 10, padding: "2px 7px", borderRadius: 4, background: `${e.tierColor}18`, color: e.tierColor, border: `1px solid ${e.tierColor}30`, whiteSpace: "nowrap", justifySelf: "start" }}>{e.tierLabel}</span>

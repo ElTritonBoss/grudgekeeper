@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useTheme } from "../context/ThemeContext";
 import { VICTORIES, VICTORY_COLORS } from "../utils/constants";
+import ChallengeRuns from "../components/ChallengeRuns";
 import { RULES, ICONS, PRESETS, achievementProgress, isEarned, describe } from "../utils/achievements";
 
 const EMPTY = { icon: "🏆", title: "", rule: "count", target: "", count: 10, victory: "", note: "" };
@@ -12,7 +13,7 @@ function Form({ initial, campaigns, onSave, onCancel }) {
 
     const factions = [...new Map(campaigns.map((c) => [c.factionId, c.faction])).entries()];
     const field = { fontSize: 13, padding: "8px 10px", borderRadius: 7, background: t.input, border: `1px solid ${t.inputBorder}`, color: t.text1, fontFamily: "inherit", outline: "none" };
-    const needsTarget = a.rule === "lord" || a.rule === "faction";
+    const needsTarget = a.rule === "lord" || a.rule === "faction" || a.rule === "run";
     const valid = a.title.trim() && (!needsTarget || a.target);
 
     const save = () => {
@@ -22,7 +23,8 @@ function Form({ initial, campaigns, onSave, onCancel }) {
             title: a.title.trim(),
             count: Number(a.count) || 1,
             victory: a.victory || null,
-            target: needsTarget ? a.target : null,
+            // A challenge run stays tied to its lord, whatever its rule.
+            target: needsTarget ? a.target : a.challenge ? initial.target : null,
         });
     };
 
@@ -40,7 +42,7 @@ function Form({ initial, campaigns, onSave, onCancel }) {
                 </select>
             </div>
             <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center", marginBottom: 14 }}>
-                {a.rule === "lord" && (
+                {(a.rule === "lord" || a.rule === "run") && (
                     <select value={a.target} onChange={(e) => set("target", e.target.value)} style={{ ...field, minWidth: 280 }}>
                         <option value="">Choose a lord…</option>
                         {campaigns.map((c) => <option key={c.lordId} value={c.lordId}>{c.faction} · {c.lord}</option>)}
@@ -52,13 +54,13 @@ function Form({ initial, campaigns, onSave, onCancel }) {
                         {factions.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
                     </select>
                 )}
-                {(a.rule === "count" || a.rule === "kills") && (
+                {(a.rule === "count" || a.rule === "kills" || a.rule === "run") && (
                     <label style={{ fontSize: 12, color: t.text3, display: "flex", gap: 8, alignItems: "center" }}>
-                        {a.rule === "kills" ? "Lords slain" : "Campaigns"}
+                        {a.rule === "kills" ? "Lords slain" : a.rule === "run" ? "By turn" : "Campaigns"}
                         <input type="number" min="1" value={a.count} onChange={(e) => set("count", e.target.value)} style={{ ...field, width: 80 }} />
                     </label>
                 )}
-                {(a.rule === "count" || a.rule === "lord") && (
+                {(a.rule === "count" || a.rule === "lord" || a.rule === "run") && (
                     <label style={{ fontSize: 12, color: t.text3, display: "flex", gap: 8, alignItems: "center" }}>
                         Victory
                         <select value={a.victory ?? ""} onChange={(e) => set("victory", e.target.value)} style={field}>
@@ -80,11 +82,11 @@ function Form({ initial, campaigns, onSave, onCancel }) {
     );
 }
 
-export default function Achievements({ achievements, setAchievements, campaigns, checked }) {
+export default function Achievements({ achievements, setAchievements, campaigns, checked, runs, activeCampaign }) {
     const t = useTheme();
     const [editing, setEditing] = useState(null); // null, "new" or an achievement id
 
-    const rows = achievements.map((a) => ({ a, p: achievementProgress(a, campaigns, checked) }));
+    const rows = achievements.map((a) => ({ a, p: achievementProgress(a, campaigns, checked, runs) }));
     const earned = rows.filter((r) => isEarned(r.p)).length;
     const sorted = [...rows].sort((x, y) => isEarned(y.p) - isEarned(x.p) || (y.a.earnedAt ?? 0) - (x.a.earnedAt ?? 0));
     const unusedPresets = PRESETS.filter((p) => !achievements.some((a) => a.title === p.title));
@@ -108,6 +110,8 @@ export default function Achievements({ achievements, setAchievements, campaigns,
             </div>
 
             {editing === "new" && <Form initial={EMPTY} campaigns={campaigns} onSave={add} onCancel={() => setEditing(null)} />}
+
+            <ChallengeRuns campaigns={campaigns} achievements={achievements} activeCampaign={activeCampaign} onAdd={add} />
 
             {unusedPresets.length > 0 && editing !== "new" && (
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginBottom: 22 }}>
@@ -143,6 +147,7 @@ export default function Achievements({ achievements, setAchievements, campaigns,
                                     </span>
                                 </div>
                                 <div style={{ fontSize: 12, color: t.text3, lineHeight: 1.5, margin: "2px 0 10px" }}>
+                                    {a.challenge && a.rule === "manual" && <span style={{ color: t.accent }}>{campaigns.find((c) => c.lordId === a.target)?.lord}: </span>}
                                     {describe(a, campaigns)}
                                     {a.victory && <span style={{ color: VICTORY_COLORS[a.victory] }}> 🏆</span>}
                                 </div>

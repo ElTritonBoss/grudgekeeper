@@ -132,7 +132,7 @@ if (-not $SkipExport) {
         Export-Folders $en @('text') $UnitExport
         Export-Folders $en @('text') $LordExport
 
-        Write-Host 'Exporting campaign scripts from data_script.pack (for hero unlocks)...'
+        Write-Host 'Exporting campaign scripts from data_script.pack (hero unlocks, victory goals)...'
         $scr = & $fwd (Join-Path $GameData 'data_script.pack')
         Call-Tool 'open_packfiles' @{ paths = @($scr) } | Out-Null
         try { Export-Folders $scr @('script') $LordExport } catch { Write-Host "  (campaign scripts not readable: $_)" }
@@ -143,11 +143,14 @@ if (-not $SkipExport) {
             $leaf = [IO.Path]::GetFileNameWithoutExtension($mod)
             $dest = Join-Path $ModExport ('{0:D2}-{1}' -f $i, $leaf)
             New-Item -ItemType Directory $dest | Out-Null
-            Write-Host "Exporting tables and text from mod $leaf..."
+            Write-Host "Exporting tables, text and scripts from mod $leaf..."
             $mp = & $fwd $mod
             Call-Tool 'open_packfiles' @{ paths = @($mp) } | Out-Null
             try { Export-Folders $mp @('db') $dest } catch { Write-Host "  (no db tables in $leaf)" }
             try { Export-Folders $mp @('text') $dest } catch { Write-Host "  (no text in $leaf)" }
+            # Its campaign scripts too: a mod that ships its own copy replaces the game's (victory goals, for one).
+            New-Item -ItemType Directory (Join-Path $dest 'script') -Force | Out-Null
+            try { Export-Folders $mp @('script') $dest } catch { Write-Host "  (no scripts in $leaf)" }
         }
 
         $n = (Get-ChildItem $UnitExport, $LordExport, $ModExport -Recurse -Filter *.tsv).Count

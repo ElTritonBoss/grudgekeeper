@@ -4,6 +4,7 @@ const express = require("express");
 const http = require("http");
 const https = require("https");
 const { campaignLogsHandler } = require("./campaign-logs.cjs");
+const { backupsHandler } = require("./backups.cjs");
 
 const isDev = process.env.NODE_ENV === "development";
 const PORT = 3991;
@@ -25,8 +26,10 @@ function startServer() {
         }));
         // Live campaign logs written by the logger mod (mod/grudgekeeper_logger).
         server.use("/local/campaign-logs", campaignLogsHandler);
+        server.use("/local/backups", backupsHandler(path.join(LOCAL_DIR, "backups")));
         server.use(express.static(path.join(__dirname, "dist")));
-        http.createServer(server).listen(PORT, () => resolve());
+        // This PC only: the server can read and write your saves.
+        http.createServer(server).listen(PORT, "127.0.0.1", () => resolve());
     });
 }
 

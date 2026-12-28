@@ -48,6 +48,12 @@ If you enjoy Grudgekeeper and want to support development, a small donation is a
 - **Faction Browser** — browse all Legendary Lords organised by race, build a custom play queue
 - **My List** — personal campaign queue with reordering, victory tracking and per-campaign notes
 - **Solo or coop** — start any lord from the Faction Browser, My List or All Factions; coop campaigns run next to your solo one with their own session log and never count towards solo progress
+- **Your next move** — leave yourself a note before you stop playing; the Dashboard shows it next to what happened last session
+- **Victory goals** — every lord's short, long and ultimate victory as a tick-off list, read from your own game files (mods included), with settlements and confederations counted from the campaign chronicle
+- **War Compass** — a second face of the Roadmap: Order, Destruction, Chaos, Death. Finish a campaign and the needle turns clockwise to three picks for the next one
+- **Past Campaigns** — every run is kept, won or ended early, with a recap (champion, nemesis, finest hour, settlements by turn) you can save as a picture. Older ones can be added by hand
+- **Challenge runs** — rules to play by, built from each lord's own roster, on the Achievements page
+- **Backups** — a dated copy of everything the app saves, every day, in `%APPDATA%\Grudgekeeper\backups`. Restore one with the 💾 button in the sidebar
 - **Statistics** — charts for tier progress, playstyle distribution, victory types, game origin (WH1/WH2/WH3) and Base vs. DLC breakdown
 - **Notes** — freeform notebook for strategies, observations and campaign impressions
 - **Random Picker** — spin the dice and let Grudgekeeper pick your next campaign
@@ -106,11 +112,11 @@ grudgekeeper/
 │       ├── roadmap.csv     # Campaign data (tier, faction, lord, tips...)
 │       └── races.csv       # All Legendary Lords with faction icons
 ├── src/
-│   ├── components/         # DiffDots, Tag, PressureBadge, RandomPicker
+│   ├── components/         # Shared pieces: VictoryGoals, WarCompass, RunRecap, Backups...
 │   ├── context/            # ThemeContext (DARK / LIGHT)
-│   ├── hooks/              # usePersist, useCSV
+│   ├── hooks/              # usePersist, useCSV, useCampaignLog, useLordDetails
 │   └── views/              # Dashboard, Roadmap, AllFactions, FactionBrowser,
-│                           # MyList, Notes, Statistics
+│                           # MyList, Notes, PastCampaigns, Statistics...
 ├── screenshots/            # Screenshots for this README
 └── README.md
 ```

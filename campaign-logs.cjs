@@ -56,14 +56,14 @@ function readStart(file) {
         for (const line of buffer.toString("utf8", 0, bytes).split("\n")) {
             try {
                 const e = JSON.parse(line);
-                if (e.t === "start") return { factionName: e.faction_name ?? e.faction, startedAt: e.at };
+                if (e.t === "start") return { faction: e.faction, factionName: e.faction_name ?? e.faction, startedAt: e.at };
             } catch (_) { /* unit names or a partial line */ }
         }
     } catch (_) { /* unreadable */ }
     return {};
 }
 
-// [{ id, file, size, modified, factionName, startedAt }] newest first. A campaign found in two
+// [{ id, file, size, modified, faction, factionName, startedAt }] newest first. A campaign found in two
 // folders keeps the most recently written file.
 function listCampaignLogs() {
     const byId = new Map();

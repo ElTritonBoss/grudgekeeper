@@ -127,7 +127,7 @@ export default function Compare({ roadmap, checked, compareIds, setCompareIds, a
                         );
                     }} />
                     <Row name="" align="center" render={(c) => (!c.complete && !c.needsDlc) ? (
-                        <button onClick={() => setActiveCampaign(activeCampaign === c.id ? null : c.id)} style={{ fontSize: 12, padding: "7px 16px", borderRadius: 7, cursor: "pointer", fontFamily: "inherit", background: activeCampaign === c.id ? `${c.tierColor}25` : "transparent", border: `1px solid ${c.tierColor}60`, color: c.tierColor }}>{activeCampaign === c.id ? "▶ Active" : `▷ Start ${c.lord}`}</button>
+                        <button onClick={() => { const stop = activeCampaign === c.id; if (!stop || window.confirm(`End ${c.lord}'s campaign early? It stays in Past Campaigns, where you can resume it.`)) setActiveCampaign(stop ? null : c.id); }} style={{ fontSize: 12, padding: "7px 16px", borderRadius: 7, cursor: "pointer", fontFamily: "inherit", background: activeCampaign === c.id ? `${c.tierColor}25` : "transparent", border: `1px solid ${c.tierColor}60`, color: c.tierColor }}>{activeCampaign === c.id ? "▶ Active" : `▷ Start ${c.lord}`}</button>
                     ) : null} />
                 </div>
             )}

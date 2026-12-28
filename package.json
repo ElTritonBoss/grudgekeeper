@@ -34,6 +34,7 @@
       "dist/**/*",
       "electron-main.js",
       "campaign-logs.cjs",
+      "backups.cjs",
       "node_modules/express/**/*",
       "node_modules/serve-static/**/*",
       "node_modules/finalhandler/**/*",

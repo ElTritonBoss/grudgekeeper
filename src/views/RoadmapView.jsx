@@ -1,13 +1,15 @@
 import { useState } from "react";
 import { useTheme } from "../context/ThemeContext";
-import { save } from "../hooks/usePersist";
-import { PROGRESS_KEY } from "../utils/progress";
 import { isDone, getVictory, getKills, VICTORIES, VICTORY_COLORS } from "../utils/constants";
 import DiffDots from "../components/DiffDots";
 import Tag from "../components/Tag";
 import PressureBadge from "../components/PressureBadge";
+import WarCompass from "../components/WarCompass";
 
-export default function RoadmapView({ roadmap, checked, setChecked, activeCampaign, setActiveCampaign, activeTier, setActiveTier }) {
+const MODES = [["tiers", "▤ Tiers"], ["compass", "✦ Compass"]];
+
+// mode: "tiers" lists the factions by difficulty, "compass" says where to go next.
+export default function RoadmapView({ mode, setMode, roadmap, campaigns, runs, linedUp, setLinedUp, onStart, checked, completeLord, uncompleteLord, setLordKills, activeCampaign, setActiveCampaign, activeTier, setActiveTier }) {
     const t = useTheme();
     const [openEntry, setOpenEntry] = useState(null);
     const [victoryModal, setVictoryModal] = useState(null);
@@ -17,33 +19,11 @@ export default function RoadmapView({ roadmap, checked, setChecked, activeCampai
     const tier = roadmap.find((r) => r.tier === activeTier) || roadmap[0];
     if (!tier) return null;
 
+    // The finished lord's campaign is over; the faction card moves on to the next lord.
     const completeWithVictory = (key, victory) => {
-        setChecked((p) => {
-            const n = { ...p, [key]: { done: true, victory } };
-            save(PROGRESS_KEY, n);
-            return n;
-        });
-        // The finished lord's campaign is over; the faction card moves on to the next lord.
-        if (activeCampaign === key) { save("tww3_activeCampaign", null); setActiveCampaign(null); }
+        completeLord(key, { victory });
         setVictoryModal(null);
         setKillsModal({ key, lord: victoryModal.lord });
-    };
-
-    const uncomplete = (key) => {
-        setChecked((p) => {
-            const n = { ...p };
-            delete n[key];
-            save(PROGRESS_KEY, n);
-            return n;
-        });
-    };
-
-    const saveKills = (key, kills) => {
-        setChecked((p) => {
-            const n = { ...p, [key]: { ...p[key], kills } };
-            save(PROGRESS_KEY, n);
-            return n;
-        });
     };
 
     return (
@@ -82,7 +62,7 @@ export default function RoadmapView({ roadmap, checked, setChecked, activeCampai
                             style={{ fontSize: 22, padding: "10px 16px", borderRadius: 8, border: `1px solid ${t.border}`, background: t.input, color: "#f97316", fontFamily: "inherit", width: "100%", boxSizing: "border-box", textAlign: "center", marginBottom: 18, outline: "none" }}
                         />
                         <div style={{ display: "flex", gap: 10, justifyContent: "center" }}>
-                            <button onClick={() => { saveKills(killsModal.key, killInput); setKillInput(0); setKillsModal(null); }} style={{ fontSize: 13, padding: "10px 24px", borderRadius: 8, cursor: "pointer", background: "rgba(249,115,22,0.15)", border: "1px solid rgba(249,115,22,0.5)", color: "#f97316", fontFamily: "inherit" }}>Confirm</button>
+                            <button onClick={() => { setLordKills(killsModal.key, killInput); setKillInput(0); setKillsModal(null); }} style={{ fontSize: 13, padding: "10px 24px", borderRadius: 8, cursor: "pointer", background: "rgba(249,115,22,0.15)", border: "1px solid rgba(249,115,22,0.5)", color: "#f97316", fontFamily: "inherit" }}>Confirm</button>
                             <button onClick={() => { setKillInput(0); setKillsModal(null); }} style={{ fontSize: 13, padding: "10px 24px", borderRadius: 8, cursor: "pointer", background: "transparent", border: `1px solid ${t.border}`, color: t.text4, fontFamily: "inherit" }}>Skip</button>
                         </div>
                     </div>
@@ -90,6 +70,12 @@ export default function RoadmapView({ roadmap, checked, setChecked, activeCampai
             )}
 
             <div style={{ padding: "15px 34px", borderBottom: `1px solid ${t.border}`, display: "flex", alignItems: "center", gap: 14, background: t.topbar, flexShrink: 0 }}>
+                {mode === "compass" ? (
+                    <div>
+                        <div style={{ fontSize: 10, letterSpacing: 4, color: t.text4, textTransform: "uppercase" }}>Where the war goes next</div>
+                        <div className="gk-title" style={{ fontSize: 21, color: t.text1, fontWeight: "normal", lineHeight: 1 }}>War Compass</div>
+                    </div>
+                ) : <>
                 <div style={{ width: 36, height: 36, borderRadius: "50%", background: tier.tierBg, border: `1px solid ${tier.tierColor}50`, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 16, fontWeight: "bold", color: tier.tierColor }}>{tier.tier}</div>
                 <div>
                     <div style={{ fontSize: 10, letterSpacing: 4, color: tier.tierColor, textTransform: "uppercase" }}>Tier {tier.tier}</div>
@@ -100,8 +86,15 @@ export default function RoadmapView({ roadmap, checked, setChecked, activeCampai
                         <div key={r.tier} onClick={() => { setActiveTier(r.tier); setOpenEntry(null); }} style={{ width: activeTier === r.tier ? 26 : 8, height: 8, borderRadius: 4, background: activeTier === r.tier ? r.tierColor : t.dots, cursor: "pointer", transition: "all 0.25s" }} />
                     ))}
                 </div>
+                </>}
+                <div style={{ display: "flex", border: `1px solid ${t.border}`, borderRadius: 20, overflow: "hidden", marginLeft: mode === "compass" ? "auto" : 10 }}>
+                    {MODES.map(([id, label]) => (
+                        <button key={id} onClick={() => setMode(id)} aria-pressed={mode === id} style={{ fontSize: 12.5, padding: "7px 16px", cursor: "pointer", fontFamily: "inherit", border: "none", background: mode === id ? `${t.accent}22` : "transparent", color: mode === id ? t.accent : t.text3 }}>{label}</button>
+                    ))}
+                </div>
             </div>
 
+            {mode === "compass" ? <WarCompass {...{ roadmap, campaigns, checked, runs, activeCampaign, linedUp, setLinedUp, onStart }} /> : <>
             <div style={{ flex: 1, overflowY: "auto", padding: "22px 34px", display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 16, alignContent: "start" }}>
                 {tier.entries.length === 0 && (
                     <div style={{ gridColumn: "1 / -1", fontSize: 13, color: t.text4, fontStyle: "italic", padding: "20px 4px" }}>
@@ -130,7 +123,7 @@ export default function RoadmapView({ roadmap, checked, setChecked, activeCampai
                             <div style={{ padding: isOpen ? "20px 22px" : "15px 16px", flex: 1 }}>
 
                                 <div style={{ display: "flex", alignItems: "flex-start", gap: 10, marginBottom: 9 }}>
-                                    <div onClick={(e) => { e.stopPropagation(); if (done) { uncomplete(key); } else { setVictoryModal({ key, faction: entry.faction, lord: entry.lord }); } }} title={done ? `Undo ${entry.lord}` : `Complete ${entry.lord}`} style={{ width: 21, height: 21, borderRadius: 4, flexShrink: 0, border: `1px solid ${done ? "#4ade80" : t.inputBorder}`, background: done ? "rgba(74,222,128,0.18)" : "transparent", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 12, color: "#4ade80", transition: "all 0.2s", marginTop: 2, cursor: "pointer" }}>{done && "✓"}</div>
+                                    <div onClick={(e) => { e.stopPropagation(); if (done) { uncompleteLord(key); } else { setVictoryModal({ key, faction: entry.faction, lord: entry.lord }); } }} title={done ? `Undo ${entry.lord}` : `Complete ${entry.lord}`} style={{ width: 21, height: 21, borderRadius: 4, flexShrink: 0, border: `1px solid ${done ? "#4ade80" : t.inputBorder}`, background: done ? "rgba(74,222,128,0.18)" : "transparent", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 12, color: "#4ade80", transition: "all 0.2s", marginTop: 2, cursor: "pointer" }}>{done && "✓"}</div>
                                     <div style={{ flex: 1 }}>
                                         <div style={{ display: "flex", alignItems: "center", gap: 7, marginBottom: 2, flexWrap: "wrap" }}>
                                             <span style={{ fontSize: isOpen ? 19 : 15, color: done ? t.text5 : t.text1, textDecoration: done ? "line-through" : "none" }}>{entry.faction}</span>
@@ -184,13 +177,13 @@ export default function RoadmapView({ roadmap, checked, setChecked, activeCampai
                                                     <p style={{ fontSize: 13, color: t.body, margin: 0, lineHeight: 1.6 }}>{entry.tip}</p>
                                                 </div>
                                                 <div style={{ display: "flex", gap: 7 }}>
-                                                    <button disabled={entry.needsDlc} title={entry.needsDlc ? `Needs ${entry.pack}` : undefined} onClick={(e) => { e.stopPropagation(); if (entry.needsDlc) return; const n = activeCampaign === entry.id ? null : entry.id; save("tww3_activeCampaign", n); setActiveCampaign(n); }} style={{ opacity: entry.needsDlc ? 0.4 : 1, flex: 1, fontSize: 11, padding: "6px 0", borderRadius: 6, cursor: "pointer", background: activeCampaign === entry.id ? `${cl}25` : "transparent", border: `1px solid ${cl}50`, color: cl, fontFamily: "inherit" }}>{entry.needsDlc ? "🔒 Needs DLC" : activeCampaign === entry.id ? "▶ Active" : "▷ Start"}</button>
-                                                    <button onClick={(e) => { e.stopPropagation(); if (done) { uncomplete(key); } else { setVictoryModal({ key, faction: entry.faction, lord: entry.lord }); } }} style={{ flex: 1, fontSize: 11, padding: "6px 0", borderRadius: 6, cursor: "pointer", background: done ? "rgba(74,222,128,0.15)" : "transparent", border: `1px solid ${done ? "#4ade80" : t.border}`, color: done ? "#4ade80" : t.text3, fontFamily: "inherit" }}>{done ? `✓ ${victory ?? "Done"}` : "Complete"}</button>
+                                                    <button disabled={entry.needsDlc} title={entry.needsDlc ? `Needs ${entry.pack}` : undefined} onClick={(e) => { e.stopPropagation(); if (entry.needsDlc) return; const stop = activeCampaign === entry.id; if (!stop || window.confirm(`End ${entry.lord}'s campaign early? It stays in Past Campaigns, where you can resume it.`)) setActiveCampaign(stop ? null : entry.id); }} style={{ opacity: entry.needsDlc ? 0.4 : 1, flex: 1, fontSize: 11, padding: "6px 0", borderRadius: 6, cursor: "pointer", background: activeCampaign === entry.id ? `${cl}25` : "transparent", border: `1px solid ${cl}50`, color: cl, fontFamily: "inherit" }}>{entry.needsDlc ? "🔒 Needs DLC" : activeCampaign === entry.id ? "▶ Active" : "▷ Start"}</button>
+                                                    <button onClick={(e) => { e.stopPropagation(); if (done) { uncompleteLord(key); } else { setVictoryModal({ key, faction: entry.faction, lord: entry.lord }); } }} style={{ flex: 1, fontSize: 11, padding: "6px 0", borderRadius: 6, cursor: "pointer", background: done ? "rgba(74,222,128,0.15)" : "transparent", border: `1px solid ${done ? "#4ade80" : t.border}`, color: done ? "#4ade80" : t.text3, fontFamily: "inherit" }}>{done ? `✓ ${victory ?? "Done"}` : "Complete"}</button>
                                                     <div>
                                                         {done && (
                                                             <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                                                                 <span style={{ fontSize: 12, color: cl }}>Kills:</span>
-                                                                <input onClick={(e) => { e.stopPropagation(); }} type="number" value={kills || ""} placeholder="Kills" onChange={e => { e.stopPropagation(); saveKills(key, Number(e.target.value)); }} style={{ flex: 1, fontSize: 12, fontWeight: "bold", padding: "6px 0", paddingLeft: 8, borderRadius: 6, width: "100%", minWidth: 0, background: t.input, border: `1px solid ${cl}50`, color: cl, fontFamily: "inherit" }} />
+                                                                <input onClick={(e) => { e.stopPropagation(); }} type="number" value={kills || ""} placeholder="Kills" onChange={e => { e.stopPropagation(); setLordKills(key, Number(e.target.value)); }} style={{ flex: 1, fontSize: 12, fontWeight: "bold", padding: "6px 0", paddingLeft: 8, borderRadius: 6, width: "100%", minWidth: 0, background: t.input, border: `1px solid ${cl}50`, color: cl, fontFamily: "inherit" }} />
                                                             </div>
                                                         )}
                                                     </div>
@@ -218,7 +211,7 @@ export default function RoadmapView({ roadmap, checked, setChecked, activeCampai
                                                         <div key={l.lordId} onClick={(e) => e.stopPropagation()} style={{ display: "flex", alignItems: "center", gap: 8, padding: "6px 8px", borderRadius: 6, border: `1px solid ${isCurrent ? cl + "60" : t.border}`, background: isCurrent ? `${cl}10` : "transparent", opacity: lDone ? 0.7 : 1 }}>
                                                             <span style={{ fontSize: 10, color: t.text4, width: 14 }}>{l.queue}</span>
                                                             <span
-                                                                onClick={() => { if (lDone) uncomplete(l.lordId); }}
+                                                                onClick={() => { if (lDone) uncompleteLord(l.lordId); }}
                                                                 title={lDone ? "Click to undo" : undefined}
                                                                 style={{ flex: 1, fontSize: 12, color: lDone ? t.text4 : isCurrent ? cl : t.text2, textDecoration: lDone ? "line-through" : "none", cursor: lDone ? "pointer" : "default" }}
                                                             >{l.lord}</span>
@@ -243,6 +236,7 @@ export default function RoadmapView({ roadmap, checked, setChecked, activeCampai
                 <span style={{ fontSize: 11, color: t.text4 }}>{tier.entries.length} {tier.entries.length === 1 ? "faction" : "factions"} in this tier</span>
                 <button onClick={() => { setActiveTier((v) => Math.min(roadmap.length, v + 1)); setOpenEntry(null); }} disabled={activeTier === roadmap.length} style={{ background: "transparent", border: `1px solid ${t.border}`, borderRadius: 6, padding: "6px 16px", color: activeTier === roadmap.length ? t.text4 : t.text3, cursor: activeTier === roadmap.length ? "default" : "pointer", fontSize: 12, fontFamily: "inherit" }}>Next →</button>
             </div>
+            </>}
         </div>
     );
 }
