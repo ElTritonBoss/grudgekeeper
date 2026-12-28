@@ -47,6 +47,7 @@ If you enjoy Grudgekeeper and want to support development, a small donation is a
 - **All Factions** — filterable and sortable table of all roadmap entries with completion status
 - **Faction Browser** — browse all Legendary Lords organised by race, build a custom play queue
 - **My List** — personal campaign queue with reordering, victory tracking and per-campaign notes
+- **Solo or coop** — start any lord from the Faction Browser, My List or All Factions; coop campaigns run next to your solo one with their own session log and never count towards solo progress
 - **Statistics** — charts for tier progress, playstyle distribution, victory types, game origin (WH1/WH2/WH3) and Base vs. DLC breakdown
 - **Notes** — freeform notebook for strategies, observations and campaign impressions
 - **Random Picker** — spin the dice and let Grudgekeeper pick your next campaign

@@ -5,8 +5,9 @@ import { PROGRESS_KEY } from "../utils/progress";
 import { isDone, getVictory, getKills, VICTORIES, VICTORY_COLORS } from "../utils/constants";
 import DiffDots from "../components/DiffDots";
 import Tag from "../components/Tag";
+import { StartButton } from "../components/StartCampaign";
 
-export default function AllFactions({ campaigns, checked, setChecked, activeCampaign, setActiveCampaign }) {
+export default function AllFactions({ campaigns, checked, setChecked, activeCampaign, setActiveCampaign, runningCoop, onStart }) {
     const t = useTheme();
     const [filter, setFilter] = useState("alle");
     const [sortBy, setSortBy] = useState("faction");
@@ -102,7 +103,7 @@ export default function AllFactions({ campaigns, checked, setChecked, activeCamp
                             <div style={{ display: "flex", gap: 4 }}>{e.tags.slice(0, 2).map((tag) => <Tag key={tag} label={tag} color={e.tierColor} />)}</div>
                             <div style={{ display: "flex", gap: 5, alignItems: "center" }}>
                                 {done && victory && <span style={{ fontSize: 9, padding: "1px 6px", borderRadius: 10, background: `${VICTORY_COLORS[victory]}18`, color: VICTORY_COLORS[victory], border: `1px solid ${VICTORY_COLORS[victory]}40`, whiteSpace: "nowrap" }}>🏆 {victory}</span>}
-                                {!e.owned && !done ? <span title={`Needs ${e.pack}`} style={{ fontSize: 10, color: "#ef4444", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>🔒 {e.pack}</span> : <button onClick={() => { const n = isPlaying ? null : e.id; save("tww3_activeCampaign", n); setActiveCampaign(n); }} style={{ fontSize: 10, padding: "4px 10px", borderRadius: 5, cursor: "pointer", background: isPlaying ? `${e.tierColor}20` : "transparent", border: `1px solid ${isPlaying ? e.tierColor + "60" : t.border}`, color: isPlaying ? e.tierColor : t.text4, fontFamily: "inherit" }}>{isPlaying ? "▶ Active" : "▷ Start"}</button>}
+                                <StartButton camp={e} activeCampaign={activeCampaign} runningCoop={runningCoop} onStart={onStart} />
                             </div>
                         </div>
                     );

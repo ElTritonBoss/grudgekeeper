@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { useTheme } from "../context/ThemeContext";
-import DiffDots from "../components/DiffDots";
+import { StartButton } from "../components/StartCampaign";
 
-export default function FactionBrowser({ races, customList, setCustomList }) {
+export default function FactionBrowser({ races, customList, setCustomList, campaigns, activeCampaign, runningCoop, onStart }) {
     const t = useTheme();
     const [search, setSearch] = useState("");
     const [expanded, setExpanded] = useState(null);
@@ -52,10 +52,11 @@ export default function FactionBrowser({ races, customList, setCustomList }) {
                                     {race.lords.map((lord, li) => {
                                         const sel = customList.some((e) => e.raceId === race.race && e.lordId === lord.id);
                                         return (
-                                            <div key={lord.id} style={{ display: "grid", gridTemplateColumns: "26px 1fr 110px", gap: 12, padding: "10px 14px", alignItems: "center", background: sel ? `${race.color}08` : li % 2 === 0 ? t.bg3 : t.altRow, borderBottom: `1px solid ${t.border}` }}>
+                                            <div key={lord.id} style={{ display: "grid", gridTemplateColumns: "26px 1fr 110px 130px", gap: 12, padding: "10px 14px", alignItems: "center", background: sel ? `${race.color}08` : li % 2 === 0 ? t.bg3 : t.altRow, borderBottom: `1px solid ${t.border}` }}>
                                                 <div onClick={() => toggle(race, lord)} style={{ width: 20, height: 20, borderRadius: 4, cursor: "pointer", border: `1px solid ${sel ? race.color : t.inputBorder}`, background: sel ? `${race.color}25` : "transparent", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 11, color: race.color }}>{sel && "✓"}</div>
                                                 <div style={{ fontSize: 13, color: t.text1 }}>{lord.name}</div>
                                                 <span style={{ fontSize: 10, color: t.text4 }}>{lord.dlc}</span>
+                                                <div style={{ display: "flex", justifyContent: "flex-end", minWidth: 0 }}><StartButton camp={campaigns.find((c) => c.lordId === lord.id)} activeCampaign={activeCampaign} runningCoop={runningCoop} onStart={onStart} /></div>
                                             </div>
                                         );
                                     })}
