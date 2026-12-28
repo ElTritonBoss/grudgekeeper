@@ -6,6 +6,7 @@ import DiffDots from "../components/DiffDots";
 import PressureBadge from "../components/PressureBadge";
 import CampaignLogTimeline from "../components/CampaignLogTimeline";
 import LordDetails from "../components/LordDetails";
+import { COOP_COLOR } from "../utils/coop";
 
 const DAY = 24 * 60 * 60 * 1000;
 const DETAILS_KEY = "tww3_lordDetails";
@@ -204,7 +205,7 @@ function Label({ children, color }) {
     return <div style={{ fontSize: 9, letterSpacing: 3, color: color ?? t.text4, textTransform: "uppercase", marginBottom: 7 }}>{children}</div>;
 }
 
-function Hero({ camp, lords, mode, since, log, onLogAdd, onLogDelete, extras, allLords, detailsFor, onAddLord, onAddLords, onRemoveLord, lordsView, onLordsView, onComplete, onEnd, onStart, onRandom, onOpenRoadmap }) {
+function Hero({ camp, coop, onPartners, lords, mode, since, log, onLogAdd, onLogDelete, extras, allLords, detailsFor, onAddLord, onAddLords, onRemoveLord, lordsView, onLordsView, onComplete, onEnd, onStart, onRandom, onOpenRoadmap }) {
     const t = useTheme();
     const [completing, setCompleting] = useState(false);
     const [kills, setKills] = useState("");
@@ -234,8 +235,8 @@ function Hero({ camp, lords, mode, since, log, onLogAdd, onLogDelete, extras, al
                     </div>
                     <div style={{ flex: 1, minWidth: 0 }}>
                         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 12, marginBottom: 6 }}>
-                            <div style={{ fontSize: 10, letterSpacing: 4, color: active ? "#7ac050" : "#c060d8", textTransform: "uppercase" }}>
-                                {active ? "▶ Now campaigning" : "✦ Your next campaign"}
+                            <div style={{ fontSize: 10, letterSpacing: 4, color: coop ? COOP_COLOR : active ? "#7ac050" : "#c060d8", textTransform: "uppercase" }}>
+                                {coop ? "👥 Coop campaign" : active ? "▶ Now campaigning" : "✦ Your next campaign"}
                             </div>
                             {active && since && <div style={{ fontSize: 11, color: t.text4 }}>{since}</div>}
                         </div>
@@ -244,6 +245,13 @@ function Hero({ camp, lords, mode, since, log, onLogAdd, onLogDelete, extras, al
                             {camp.lord}
                             <span style={{ fontSize: 11, color: t.text4, marginLeft: 10 }}>Lord {lordNo} of {lords.length} · {camp.game} · {camp.dlcLabel}</span>
                         </div>
+                        {coop && (
+                            <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", fontSize: 12, color: t.text3, marginBottom: 12 }}>
+                                <span>Playing with</span>
+                                <input value={coop.partners} onChange={(e) => onPartners(e.target.value)} placeholder="add your friends' names" style={{ fontSize: 12, padding: "4px 9px", width: 220, borderRadius: 6, background: t.input, border: `1px solid ${t.inputBorder}`, color: t.text1, fontFamily: "inherit", outline: "none" }} />
+                                <span style={{ color: COOP_COLOR }}>Doesn't count towards solo progress</span>
+                            </div>
+                        )}
                         <div style={{ display: "flex", alignItems: "center", gap: 18, flexWrap: "wrap", fontSize: 11, color: t.text3 }}>
                             <span style={{ display: "flex", alignItems: "center", gap: 7 }}>
                                 <DiffDots value={camp.difficulty} color={cl} />
@@ -292,7 +300,7 @@ function Hero({ camp, lords, mode, since, log, onLogAdd, onLogDelete, extras, al
                     {active && !completing && (
                         <>
                             <button onClick={() => setCompleting(true)} style={btn("#4ade80", true)}>🏆 Complete campaign</button>
-                            <button onClick={onOpenRoadmap} style={btn(t.text3)}>Open in Roadmap</button>
+                            {!coop && <button onClick={onOpenRoadmap} style={btn(t.text3)}>Open in Roadmap</button>}
                             <button onClick={onEnd} style={{ ...btn(t.text4), marginLeft: "auto" }}>End without completing</button>
                         </>
                     )}
@@ -320,7 +328,7 @@ function Hero({ camp, lords, mode, since, log, onLogAdd, onLogDelete, extras, al
     );
 }
 
-export default function Dashboard({ roadmap, campaigns, checked, setChecked, activeCampaign, setActiveCampaign, activeSince, sessionLog, setSessionLog, onRandom, onOpenRoadmap }) {
+export default function Dashboard({ roadmap, campaigns, checked, setChecked, activeCampaign, setActiveCampaign, coop, runningCoop, updateCoop, onFocus, activeSince, sessionLog, setSessionLog, onRandom, onOpenRoadmap }) {
     const t = useTheme();
 
     // Lords from DLC you don't own only count once they're done.
@@ -331,7 +339,11 @@ export default function Dashboard({ roadmap, campaigns, checked, setChecked, act
     const total = allEntries.length;
     const pct = total > 0 ? Math.round((done / total) * 100) : 0;
 
-    const currentCamp = campaigns.find((e) => e.id === activeCampaign);
+    // The campaign on show: the coop one in focus, otherwise the active solo campaign.
+    const soloCamp = campaigns.find((e) => e.id === activeCampaign);
+    const currentCamp = coop ? campaigns.find((e) => e.lordId === coop.lordId) : soloCamp;
+    // Logs and added lords are kept per campaign: by lord for solo, by campaign id for coop.
+    const campKey = coop?.id ?? currentCamp?.lordId;
 
     // The easiest faction cards still open on the roadmap, other than the faction being played.
     const openCards = roadmap.flatMap((r) => r.entries).filter((e) => !e.complete && !e.needsDlc && e.factionId !== currentCamp?.factionId);
@@ -358,18 +370,17 @@ export default function Dashboard({ roadmap, campaigns, checked, setChecked, act
 
     // Session log entries are kept per lord, newest first.
     const addLog = (text, turn) => {
-        const key = currentCamp.lordId;
+        const key = campKey;
         const entry = { id: `log_${Date.now()}`, at: Date.now(), turn, text };
         setSessionLog((p) => ({ ...p, [key]: [entry, ...(p[key] ?? [])] }));
     };
     const deleteLog = (id) => {
-        const key = currentCamp.lordId;
+        const key = campKey;
         setSessionLog((p) => ({ ...p, [key]: (p[key] ?? []).filter((e) => e.id !== id) }));
     };
 
     // Extra lords shown next to the campaign lord (e.g. one you confederated), kept per campaign.
     const [extraLords, setExtraLords] = usePersist("tww3_extraLords", {});
-    const campKey = currentCamp?.lordId;
     const extras = (extraLords[campKey] ?? []).map((id) => campaigns.find((c) => c.lordId === id)).filter(Boolean);
     const addLords = (ids) => setExtraLords((p) => ({ ...p, [campKey]: [...new Set([...(p[campKey] ?? []), ...ids])] }));
     const addLord = (id) => addLords([id]);
@@ -378,6 +389,7 @@ export default function Dashboard({ roadmap, campaigns, checked, setChecked, act
     const detailsFor = (id) => lordDetails?.lords?.[id] ?? (lordDetails ? {} : null);
 
     const complete = (victory, kills) => {
+        if (coop) { updateCoop(coop.id, { endedAt: Date.now(), done: true, victory, kills }); return; }
         const key = currentCamp.lordId;
         setChecked((p) => ({ ...p, [key]: kills != null ? { done: true, victory, kills } : { done: true, victory } }));
         setActiveCampaign(null);
@@ -410,14 +422,27 @@ export default function Dashboard({ roadmap, campaigns, checked, setChecked, act
                 </div>
             </div>
 
+            {runningCoop.length > 0 && (
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 14 }}>
+                    {[{ id: null, label: soloCamp ? `⚔ Solo · ${soloCamp.lord}` : "⚔ Solo · nothing active" },
+                        ...runningCoop.map((c) => ({ id: c.id, label: `👥 Coop · ${campaigns.find((e) => e.lordId === c.lordId)?.lord ?? c.lordId}` }))].map((tab) => {
+                        const on = tab.id === (coop?.id ?? null);
+                        const color = tab.id ? COOP_COLOR : t.accent;
+                        return <button key={tab.id ?? "solo"} onClick={() => onFocus(tab.id)} style={{ fontSize: 12, padding: "7px 16px", borderRadius: 20, cursor: "pointer", fontFamily: "inherit", background: on ? `${color}22` : "transparent", border: `1px solid ${on ? color + "80" : t.border}`, color: on ? color : t.text3 }}>{tab.label}</button>;
+                    })}
+                </div>
+            )}
+
             {heroCamp ? (
                 <Hero
-                    key={heroCamp.id}
+                    key={coop?.id ?? heroCamp.id}
                     camp={heroCamp}
+                    coop={coop}
+                    onPartners={(partners) => updateCoop(coop.id, { partners })}
                     lords={heroLords}
                     mode={currentCamp ? "active" : "suggest"}
-                    since={sinceText(activeSince?.id === activeCampaign ? activeSince.at : null)}
-                    log={sessionLog[heroCamp.lordId] ?? []}
+                    since={sinceText(coop ? coop.startedAt : activeSince?.id === activeCampaign ? activeSince.at : null)}
+                    log={sessionLog[campKey ?? heroCamp.lordId] ?? []}
                     onLogAdd={addLog}
                     onLogDelete={deleteLog}
                     extras={extras}
@@ -429,7 +454,7 @@ export default function Dashboard({ roadmap, campaigns, checked, setChecked, act
                     lordsView={lordsView}
                     onLordsView={setLordsView}
                     onComplete={complete}
-                    onEnd={() => setActiveCampaign(null)}
+                    onEnd={() => (coop ? updateCoop(coop.id, { endedAt: Date.now() }) : setActiveCampaign(null))}
                     onStart={() => start(heroCamp.id)}
                     onRandom={onRandom}
                     onOpenRoadmap={() => onOpenRoadmap(heroCamp.tier)}
@@ -442,7 +467,8 @@ export default function Dashboard({ roadmap, campaigns, checked, setChecked, act
                 </div>
             )}
 
-            {heroCamp && <CampaignLogTimeline color={(currentCamp && t.faction ? t.accent : null) || heroCamp.raceColor} />}
+            {coop && <div style={{ fontSize: 12, color: t.text4, lineHeight: 1.6 }}>The live campaign chronicle is off for coop, because the logger mod doesn't record multiplayer games. Use the session log above instead.</div>}
+            {heroCamp && !coop && <CampaignLogTimeline color={(currentCamp && t.faction ? t.accent : null) || heroCamp.raceColor} />}
 
         </div>
     );

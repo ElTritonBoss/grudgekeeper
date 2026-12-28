@@ -11,6 +11,7 @@ import { isDone } from "./utils/constants";
 import { PROGRESS_KEY } from "./utils/progress";
 import { OWNED_KEY, buildProducts, buildRequirements } from "./utils/dlc";
 import { ACHIEVEMENTS_KEY, useAchievementStamps } from "./utils/achievements";
+import { COOP_KEY, COOP_COLOR, isRunning, newCoop } from "./utils/coop";
 
 import Dashboard from "./views/Dashboard";
 import RoadmapView from "./views/RoadmapView";
@@ -19,6 +20,7 @@ import FactionBrowser from "./views/FactionBrowser";
 import MyList from "./views/MyList";
 import Notes from "./views/Notes";
 import RandomPicker from "./components/RandomPicker";
+import StartCampaign from "./components/StartCampaign";
 import Statistics from "./views/Statistic";
 import Units from "./views/Units";
 import NavIcon, { Emblem } from "./components/NavIcon";
@@ -34,7 +36,11 @@ export default function App() {
   const [view, setView] = usePersist("tww3_view", "dashboard");
   const [checked, setChecked] = usePersist(PROGRESS_KEY, {});
   const [activeTier, setActiveTier] = usePersist("tww3_activeTier", 1);
-  const [activeCampaign, setActiveCampaign] = usePersist("tww3_activeCampaign", null);
+  const [activeCampaign, setActiveSolo] = usePersist("tww3_activeCampaign", null);
+  const [coop, setCoop] = usePersist(COOP_KEY, []);
+  // Which running campaign the app is showing: a coop campaign's id, or null for the solo one.
+  const [focusId, setFocusId] = usePersist("tww3_focus", null);
+  const [starting, setStarting] = useState(null);
   const [activeSince, setActiveSince] = usePersist("tww3_activeSince", null);
   const [sessionLog, setSessionLog] = usePersist("tww3_sessionLog", {});
   const [customList, setCustomList] = usePersist("tww3_customList", []);
@@ -63,7 +69,31 @@ export default function App() {
   const roadmap = buildRoadmap(campaigns, checked);
   const races = loadingRaces ? [] : buildRaces(racesCsv);
 
-  const activeFaction = campaigns.find((e) => e.id === activeCampaign);
+  // Starting a solo campaign from anywhere also brings it into view.
+  const setActiveCampaign = (id) => { setActiveSolo(id); if (id) setFocusId(null); };
+  const runningCoop = coop.filter(isRunning);
+  const focusCoop = runningCoop.find((c) => c.id === focusId) ?? null;
+  const updateCoop = (id, changes) => setCoop((l) => l.map((c) => (c.id === id ? { ...c, ...changes } : c)));
+  const openCampaign = (id) => { setFocusId(id); setView("dashboard"); };
+  const startCoop = (camp, partners) => {
+    const c = newCoop(camp.lordId, partners);
+    setCoop((l) => [...l, c]);
+    setStarting(null);
+    openCampaign(c.id);
+  };
+  const removeCoop = (id) => {
+    setCoop((l) => l.filter((c) => c.id !== id));
+    setSessionLog((p) => { const n = { ...p }; delete n[id]; return n; });
+  };
+  const startProps = { campaigns, activeCampaign, runningCoop, onStart: setStarting };
+
+  const activeSolo = campaigns.find((e) => e.id === activeCampaign);
+  const activeFaction = focusCoop ? campaigns.find((e) => e.lordId === focusCoop.lordId) : activeSolo;
+  // Everything being played right now, for the sidebar.
+  const nowPlaying = [
+    activeSolo && { id: null, camp: activeSolo },
+    ...runningCoop.map((c) => ({ id: c.id, camp: campaigns.find((e) => e.lordId === c.lordId), coop: c })),
+  ].filter((p) => p?.camp);
   // While a campaign is active the whole app takes on the colours of that lord's
   // crest (falling back to the race colour where the crest has none on file).
   const crest = activeFaction ? [activeFaction.crest?.[0] ?? activeFaction.raceColor, activeFaction.crest?.[1]] : [];
@@ -124,7 +154,7 @@ export default function App() {
             <Emblem size={48} color={theme.accent} highlight={theme.faction ? theme.accent2 : undefined} />
             <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ fontSize: 7.5, letterSpacing: 1.6, color: theme.text4, textTransform: "uppercase", marginBottom: 5, whiteSpace: "nowrap" }}>Total War: Warhammer III</div>
-              <div style={{ fontFamily: DISPLAY_FONT, fontSize: 16.5, letterSpacing: 1.2, fontWeight: 700, lineHeight: 1, textTransform: "uppercase", background: theme.faction ? `linear-gradient(180deg, ${theme.accent2} 0%, ${theme.accent2} 30%, ${theme.accent} 100%)` : isDark ? "linear-gradient(180deg, #fbe3a0 0%, #d9a21c 55%, #9a6410 100%)" : "linear-gradient(180deg, #8a5a08 0%, #6a4204 100%)", WebkitBackgroundClip: "text", backgroundClip: "text", color: "transparent", filter: isDark ? `drop-shadow(0 1px 6px rgba(${theme.accentRgb},0.3))` : "none" }}>Grudgekeeper</div>
+              <div style={{ fontFamily: DISPLAY_FONT, fontSize: 16.5, letterSpacing: 1.2, fontWeight: 700, lineHeight: 1, textTransform: "uppercase", backgroundImage: theme.faction ? `linear-gradient(180deg, ${theme.accent2} 0%, ${theme.accent2} 30%, ${theme.accent} 100%)` : isDark ? "linear-gradient(180deg, #fbe3a0 0%, #d9a21c 55%, #9a6410 100%)" : "linear-gradient(180deg, #8a5a08 0%, #6a4204 100%)", WebkitBackgroundClip: "text", backgroundClip: "text", color: "transparent", filter: isDark ? `drop-shadow(0 1px 6px rgba(${theme.accentRgb},0.3))` : "none" }}>Grudgekeeper</div>
               <div style={{ fontSize: 8.5, letterSpacing: 2.4, color: theme.text4, textTransform: "uppercase", marginTop: 6, fontStyle: "italic", whiteSpace: "nowrap" }}>Campaign Chronicles</div>
             </div>
           </div>
@@ -171,15 +201,23 @@ export default function App() {
             </div>
           )}
 
-          {activeFaction && (
-            <button onClick={() => setView("dashboard")} title="Open the Dashboard" style={{ margin: "10px 12px", padding: "10px 12px", borderRadius: 10, display: "flex", gap: 10, alignItems: "center", textAlign: "left", cursor: "pointer", fontFamily: "inherit", border: `1px solid ${crestColor}55`, background: `linear-gradient(135deg, ${crestColor}26 0%, ${crestColor}08 70%)`, boxShadow: `0 0 18px ${crestColor}14` }}>
-              <SideCrest src={activeFaction.icon} name={activeFaction.faction} color={crestColor} />
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontSize: 8, letterSpacing: 2, color: isDark ? "#7ac050" : "#3a6a1a", textTransform: "uppercase", marginBottom: 2 }}>▶ Now campaigning</div>
-                <div className="gk-title" style={{ fontSize: 13, color: theme.text1, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{activeFaction.faction}</div>
-                <div style={{ fontSize: 10, color: isDark ? theme.accent2 : theme.text3, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{activeFaction.lord}</div>
-              </div>
-            </button>
+          {nowPlaying.length > 0 && (
+            <div style={{ margin: "10px 12px", display: "flex", flexDirection: "column", gap: 6 }}>
+              {nowPlaying.map(({ id, camp, coop: c }) => {
+                const shown = id === (focusCoop?.id ?? null);
+                const color = shown ? crestColor : camp.raceColor;
+                return (
+                  <button key={id ?? "solo"} onClick={() => openCampaign(id)} title="Open on the Dashboard" style={{ padding: "10px 12px", borderRadius: 10, display: "flex", gap: 10, alignItems: "center", textAlign: "left", cursor: "pointer", fontFamily: "inherit", opacity: shown ? 1 : 0.65, border: `1px solid ${color}55`, background: `linear-gradient(135deg, ${color}26 0%, ${color}08 70%)`, boxShadow: shown ? `0 0 18px ${color}14` : "none" }}>
+                    <SideCrest src={camp.icon} name={camp.faction} color={color} />
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ fontSize: 8, letterSpacing: 2, color: c ? COOP_COLOR : isDark ? "#7ac050" : "#3a6a1a", textTransform: "uppercase", marginBottom: 2 }}>{c ? "👥 Coop campaign" : "▶ Now campaigning"}</div>
+                      <div className="gk-title" style={{ fontSize: 13, color: theme.text1, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{camp.faction}</div>
+                      <div style={{ fontSize: 10, color: isDark && shown ? theme.accent2 : theme.text3, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{camp.lord}</div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
           )}
 
           <div style={{ padding: "12px 14px", borderTop: `1px solid ${theme.border}`, display: "flex", gap: 8, alignItems: "center" }}>
@@ -220,15 +258,26 @@ export default function App() {
               onClose={() => setShowPicker(false)}
             />
           )}
+          {starting && (
+            <StartCampaign
+              camp={starting}
+              activeSolo={activeSolo}
+              runningCoop={runningCoop}
+              onSolo={(camp) => { setActiveCampaign(camp.id); setStarting(null); setView("dashboard"); }}
+              onCoop={startCoop}
+              onOpen={(id) => { setStarting(null); openCampaign(id); }}
+              onClose={() => setStarting(null)}
+            />
+          )}
           {motifRace && <div style={{ flexShrink: 0, borderBottom: `1px solid ${theme.border}` }}><Motif race={motifRace} color={theme.accent2} opacity={0.35} /></div>}
           <div key={view} className="gk-view" style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden" }}>
-          {view === "dashboard" && <Dashboard roadmap={roadmap} campaigns={campaigns} checked={checked} setChecked={setChecked} activeCampaign={activeCampaign} setActiveCampaign={setActiveCampaign} activeSince={activeSince} sessionLog={sessionLog} setSessionLog={setSessionLog} onRandom={() => setShowPicker(true)} onOpenRoadmap={(tier) => { setActiveTier(tier); setView("roadmap"); }} />}
+          {view === "dashboard" && <Dashboard roadmap={roadmap} campaigns={campaigns} checked={checked} setChecked={setChecked} activeCampaign={activeCampaign} setActiveCampaign={setActiveCampaign} coop={focusCoop} runningCoop={runningCoop} updateCoop={updateCoop} onFocus={setFocusId} activeSince={activeSince} sessionLog={sessionLog} setSessionLog={setSessionLog} onRandom={() => setShowPicker(true)} onOpenRoadmap={(tier) => { setActiveTier(tier); setView("roadmap"); }} />}
           {view === "roadmap" && <RoadmapView roadmap={roadmap} checked={checked} setChecked={setChecked} activeCampaign={activeCampaign} setActiveCampaign={setActiveCampaign} activeTier={activeTier} setActiveTier={setActiveTier} />}
-          {view === "allfactions" && <AllFactions campaigns={campaigns} checked={checked} setChecked={setChecked} activeCampaign={activeCampaign} setActiveCampaign={setActiveCampaign} />}
-          {view === "browser" && <FactionBrowser races={races} customList={customList} setCustomList={setCustomList} />}
-          {view === "mylist" && <MyList customList={customList} setCustomList={setCustomList} />}
+          {view === "allfactions" && <AllFactions campaigns={campaigns} checked={checked} setChecked={setChecked} activeCampaign={activeCampaign} setActiveCampaign={setActiveCampaign} runningCoop={runningCoop} onStart={setStarting} />}
+          {view === "browser" && <FactionBrowser races={races} customList={customList} setCustomList={setCustomList} {...startProps} />}
+          {view === "mylist" && <MyList customList={customList} setCustomList={setCustomList} {...startProps} />}
           {view === "notes" && <Notes notes={globalNotes} setNotes={setGlobalNotes} />}
-          {view === "statistics" && <Statistics campaigns={campaigns} checked={checked} customList={customList} />}
+          {view === "statistics" && <Statistics campaigns={campaigns} checked={checked} customList={customList} coop={coop} onOpenCoop={openCampaign} onResumeCoop={(id) => { updateCoop(id, { endedAt: null, done: false, victory: null, kills: null }); openCampaign(id); }} onRemoveCoop={removeCoop} />}
           {view === "units" && <Units races={races} />}
           {view === "dlc" && <DlcView products={dlc.products} requirements={dlc.requirements} owned={ownedDlc} setOwned={setOwnedDlc} campaigns={campaigns} checked={checked} />}
           {view === "achievements" && <Achievements achievements={achievements} setAchievements={setAchievements} campaigns={campaigns} checked={checked} />}

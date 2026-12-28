@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { useTheme } from "../context/ThemeContext";
-import { isDone, getVictory, getKills, VICTORIES, VICTORY_COLORS } from "../utils/constants";
+import { VICTORIES, VICTORY_COLORS } from "../utils/constants";
+import { StartButton } from "../components/StartCampaign";
 
-export default function MyList({ customList, setCustomList }) {
+export default function MyList({ customList, setCustomList, campaigns, activeCampaign, runningCoop, onStart }) {
     const t = useTheme();
     const [noteTarget, setNoteTarget] = useState(null);
     const [noteText, setNoteText] = useState("");
@@ -70,6 +71,8 @@ export default function MyList({ customList, setCustomList }) {
                             <div style={{ marginTop: 6, fontSize: 11, color: t.text3, background: t.bg, border: `1px solid ${t.border}`, borderRadius: 5, padding: "4px 8px", display: "inline-block", maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>📝 {entry.notes}</div>
                         )}
                     </div>
+
+                    <StartButton camp={campaigns.find((c) => c.lordId === entry.lordId)} activeCampaign={activeCampaign} runningCoop={runningCoop} onStart={onStart} />
 
                     <div style={{ display: "flex", flexDirection: "column", gap: 4, flexShrink: 0 }}>
                         <div style={{ display: "flex", gap: 4 }}>
