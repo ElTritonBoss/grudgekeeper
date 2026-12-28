@@ -98,7 +98,8 @@ const GENERATORS = {
 function controlText(a, names, what, verb = "Control") {
     const n = a[1] ?? names.length;
     if (!names.length) return `${verb} ${n} ${what}`;
-    if (n >= names.length) return `${verb} ${join(names)}${n > names.length ? ` and ${n - names.length} more ${what}` : ""}`;
+    if (n > names.length) return `${verb} ${join([...names, `${n - names.length} more ${what}`])}`;
+    if (n === names.length) return `${verb} ${join(names)}`;
     return `${verb} ${n} of these ${what}: ${join(names, "or")}`;
 }
 
