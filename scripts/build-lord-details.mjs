@@ -13,6 +13,7 @@
 //   effect_bonus_value_unit_set_unit_attribute_junctions, unit_set_unit_ability_junctions,
 //   unit_set_unit_attribute_junctions, unit_set_to_unit_junctions, unique_agents,
 //   faction_agent_permitted_subtypes, main_units, land_units, units_to_exclusive_faction_permissions,
+//   units_to_groupings_military_permissions, character_skill_level_to_ancillaries_junctions,
 //   ancillaries, ancillary_to_effects, ancillaries_included_agent_subtypes, character_ancillary_quest_ui_details,
 //   ancillary_sets, ancillary_set_ancillary_junctions, ancillary_set_effect_junctions, faction_starting_general_effects,
 //   effect_bundles, effect_bundles_to_effects_junctions, land_units_to_unit_abilites_junctions, unit_abilities
@@ -50,7 +51,9 @@ const appData = process.env.APPDATA ?? (process.platform === "darwin"
 const appDetailsFile = path.join(appData, "Grudgekeeper", "lord-details.json");
 const racesFile = racesArg ?? "public/data/races.csv";
 
-const SKIP = /_(prologue|test|pro\d+)_/;
+// Prologue and test copies. Other "_pro04_"-style keys are promotional content the campaign uses
+// (Gotrek & Felix, the Amethyst Wizard, a set of Regiments of Renown), so they stay.
+const SKIP = /_(prologue|test|pro10)_/;
 const CAMPAIGNS = { main_warhammer: "Immortal Empires", wh3_main_chaos: "Realm of Chaos" };
 
 // TW_WH3_THRONES_OF_DECAY_DWF -> "Thrones of Decay"
@@ -169,10 +172,18 @@ function unitName(unitKey) {
     return cleanText(text(`land_units_onscreen_name_${mu?.land_unit ?? unitKey}`));
 }
 
+const exclusiveUnits = new Set(t("units_to_exclusive_faction_permissions").map((r) => r.key));
+const isCoreUnit = (unitKey) => {
+    const mu = mainUnits.get(unitKey);
+    return Boolean(mu) && mu.is_renown !== "true" && mu.caste !== "lord" && mu.caste !== "hero" && !exclusiveUnits.has(unitKey) && !SKIP.test(unitKey);
+};
+
 // unit_set -> list of unit keys, or null when the set is (partly) a class, category or caste.
 const MAX_SET_UNITS = 25;
+const WHOLE_RACE = /^(wh\d?_\w+?_)?[a-z]{3}_all$|^all_[a-z]{3}$/; // emp_all, wh3_main_kho_all, all_ogr
 const setRows = by(t("unit_set_to_unit_junctions"), "unit_set");
 const setUnits = new Map();
+const broadSets = new Set(); // over the limit on name count, kept because few of those are ordinary units
 for (const [set, rows] of setRows) {
     const include = rows.filter((r) => r.exclude !== "true");
     const exclude = new Set(rows.filter((r) => r.exclude === "true").map((r) => r.unit_record));
@@ -183,7 +194,14 @@ for (const [set, rows] of setRows) {
     const units = include.map((r) => r.unit_record).filter((u) => !exclude.has(u));
     // A list of every unit of a god or race (or every Regiment of Renown) is an army-wide buff in all but name.
     const names = new Set(units.map(unitName).filter(Boolean));
-    setUnits.set(set, names.size > MAX_SET_UNITS ? null : units);
+    // Regiments of Renown, characters and faction-only variants don't count: SFO adds so many that sets as
+    // narrow as "Goblin units" or "Gunnery units" would go over the limit on those alone.
+    const core = new Set(units.filter(isCoreUnit).map(unitName).filter(Boolean));
+    const regiments = units.filter((u) => mainUnits.get(u)?.is_renown === "true").length;
+    const broad = names.size > MAX_SET_UNITS;
+    const armyWide = broad && (WHOLE_RACE.test(set) || core.size > MAX_SET_UNITS || regiments > units.length / 2);
+    setUnits.set(set, armyWide ? null : units);
+    if (broad && !armyWide) broadSets.add(set);
 }
 
 // effect -> [{ units, ability? }]
@@ -193,7 +211,7 @@ const addTarget = (effect, target) => {
     effectTargets.get(effect).push(target);
 };
 for (const r of t("effect_bonus_value_ids_unit_sets")) {
-    addTarget(r.effect, { units: setUnits.get(r.unit_set) });
+    addTarget(r.effect, { units: setUnits.get(r.unit_set), broad: broadSets.has(r.unit_set) });
 }
 for (const r of t("effect_bonus_value_unit_record_junctions")) {
     addTarget(r.effect, { units: [r.unit_record_key] });
@@ -201,12 +219,12 @@ for (const r of t("effect_bonus_value_unit_record_junctions")) {
 const setAbility = new Map(t("unit_set_unit_ability_junctions").map((r) => [r.key, r]));
 for (const r of t("effect_bonus_value_unit_set_unit_ability_junctions")) {
     const j = setAbility.get(r.unit_set_ability);
-    if (j) addTarget(r.effect, { units: setUnits.get(j.unit_set), ability: j.unit_ability });
+    if (j) addTarget(r.effect, { units: setUnits.get(j.unit_set), broad: broadSets.has(j.unit_set), ability: j.unit_ability });
 }
 const setAttribute = new Map(t("unit_set_unit_attribute_junctions").map((r) => [r.key, r]));
 for (const r of t("effect_bonus_value_unit_set_unit_attribute_junctions")) {
     const j = setAttribute.get(r.unit_set_attribute);
-    if (j) addTarget(r.effect, { units: setUnits.get(j.unit_set) });
+    if (j) addTarget(r.effect, { units: setUnits.get(j.unit_set), broad: broadSets.has(j.unit_set) });
 }
 
 function formatValue(value, signed) {
@@ -246,9 +264,12 @@ for (const set of t("character_skill_node_sets")) {
     }
 }
 
-// Regiments of Renown are named "Name (Unit)" and only some factions may recruit them.
-const exclusiveUnits = new Set(t("units_to_exclusive_faction_permissions").map((r) => r.key));
-const isRegimentOfRenown = (unitKey, name) => exclusiveUnits.has(unitKey) && /\(.*\)\s*$/.test(name);
+// Regiments of Renown are named "Name (Unit)" and only some factions may recruit them. The same goes for
+// units that aren't regiments at all: the Elector Count State Troops ("Imperial Foot (Foot Reiksguard)")
+// and many of SFO's faction-only units ("Da Immortulz (Black Orcs)"). is_renown tells them apart, and
+// those are listed for the factions that may field them.
+const isRegimentOfRenown = (unitKey, name, faction) => exclusiveUnits.has(unitKey) && /\(.*\)\s*$/.test(name)
+    && !(mainUnits.get(unitKey)?.is_renown === "false" && exclusiveFactions.get(unitKey)?.has(faction));
 // unit -> factions the table names for it. When it names factions of the lord's own culture but not
 // his, the unit is kept for those factions (SFO's Exalted High Elf units are Eataine only, Everguard
 // is Karaz-a-Karak only). Rows for other cultures only open it up to them (Norsca's Arachnaroks),
@@ -267,11 +288,25 @@ function lockedOut(unitKey, faction) {
     return Boolean(culture) && [...allowed].some((f) => cultureOf(f) === culture);
 }
 
+// The faction's own roster, through its military group. Sets often span several races ("Flying units"),
+// so without it a lord would be offered units he can never recruit.
+const groupUnits = new Map();
+for (const r of t("units_to_groupings_military_permissions")) {
+    if (!groupUnits.has(r.military_group)) groupUnits.set(r.military_group, new Set());
+    groupUnits.get(r.military_group).add(r.unit);
+}
+function canField(unitKey, faction) {
+    const roster = groupUnits.get(factions.get(faction)?.military_group);
+    return !roster || roster.has(unitKey) || Boolean(exclusiveFactions.get(unitKey)?.has(faction));
+}
+
 // "Longbeards (Great Weapons – Grudge Settlers)" -> "Longbeards (Great Weapons)", "Hammerers (Grudge Settlers)" -> "Hammerers".
 const baseUnitName = (name) => name.replace(/\s*[–-]\s*Grudge Settlers\)$/, ")").replace(/\s*\(Grudge Settlers\)$/, "");
 
 // Names of the specific units an effect hits (not the lord himself, other lords, or whole classes).
-function buffTargets(effectKey, own, ownName, faction = null) {
+// Shared skills and broad sets only count for units on the faction's roster; the lord's own, narrower
+// bonuses are kept as they are, since some lords get units by other means (Tamurkhan's chieftains).
+function buffTargets(effectKey, own, ownName, faction = null, shared = false) {
     const names = new Set();
     for (const target of effectTargets.get(effectKey) ?? []) {
         if (!target.units) continue;
@@ -280,8 +315,9 @@ function buffTargets(effectKey, own, ownName, faction = null) {
             if (own.has(unitKey) || SKIP.test(unitKey) || mainUnits.get(unitKey)?.caste === "lord") continue;
             // Units only other factions may recruit are no use to this lord.
             if (lockedOut(unitKey, faction)) continue;
+            if ((shared || target.broad) && !canField(unitKey, faction)) continue;
             const name = unitName(unitKey);
-            if (!name || name === ownName || isRegimentOfRenown(unitKey, name)) continue;
+            if (!name || name === ownName || isRegimentOfRenown(unitKey, name, faction)) continue;
             // The Grudge Settlers versions are the same unit with a different recruitment cost.
             names.add(baseUnitName(name));
         }
@@ -320,18 +356,21 @@ function lordSkillNodes(subtype, faction, includeShared = allSkills) {
     return skills;
 }
 
-// The lord's innate skill: in his own tree, hidden from the UI, named "..._innate_...".
+// The lord's innate skill: in his own tree, hidden from the UI. Either the skill or its place in the
+// tree is named "..._innate_..." (Gor-Rok's and Todbringer's skills have other names).
 function innateSkill(subtype, faction) {
     const subculture = factions.get(faction)?.subculture;
+    let byPlace = null;
     for (const set of nodeSetsBySubtype.get(subtype) ?? []) {
         if (set.faction_key && faction && set.faction_key !== faction) continue;
         if (set.subculture && subculture && set.subculture !== subculture) continue;
         for (const item of setItems.get(set.key) ?? []) {
             const node = nodes.get(item.item);
             if (node && /innate/.test(node.character_skill_key)) return node.character_skill_key;
+            if (node && /innate/.test(item.item)) byPlace ??= node.character_skill_key;
         }
     }
-    return null;
+    return byPlace;
 }
 
 // Highest rank of each effect wins; most skills only have one rank.
@@ -441,6 +480,25 @@ if (legendaryScript) {
     console.log(`Read unlock data for ${count} legendary heroes from ${path.basename(legendaryScript)}.`);
 } else {
     console.warn("No script/campaign/wh3_main_legendary_characters.lua in the export; hero unlocks will be unverified.");
+}
+
+// Scripts that came from a mod rather than the game (written by merge-mod-tables.mjs).
+let modScripts = {};
+try { modScripts = JSON.parse(fs.readFileSync(path.join(inputDir, "mod-scripts.json"), "utf8")); } catch { /* vanilla export */ }
+
+// Characters a mod puts straight into a faction's recruitment pool when the campaign starts
+// (SFO's Snorri Nosebiter, Ska Bloodtail and Rikcruk Sliceblade):
+// cm:spawn_character_to_pool("faction", "forename", "surname", "", "", age, male, "type", "subtype", ...)
+const pooledCharacters = [];
+for (const file of scripts) {
+    const rel = path.relative(inputDir, file).replaceAll("\\", "/").toLowerCase();
+    const mod = modScripts.files?.[rel];
+    if (!mod) continue;
+    const re = /spawn_character_to_pool\(\s*"([^"]+)"\s*,\s*"([^"]*)"\s*,\s*"([^"]*)"\s*,\s*"[^"]*"\s*,\s*"[^"]*"\s*,\s*\d+\s*,\s*\w+\s*,\s*"([^"]+)"\s*,\s*"([^"]+)"/g;
+    for (const [, faction, forename, surname, agent, subtype] of fs.readFileSync(file, "utf8").matchAll(re)) {
+        const name = [forename, surname].map((k) => cleanText(text(k))).filter(Boolean).join(" ");
+        if (name) pooledCharacters.push({ faction, name, agent, subtype, mod: /^sfo_/.test(mod) ? "SFO" : mod });
+    }
 }
 
 const uniqueAgents = new Map(t("unique_agents").map((r) => [r.agent_subtype, r]));
@@ -554,6 +612,14 @@ function factionHeroes(faction) {
         delete hero.subtypes;
         heroes.push(hero);
     }
+    for (const c of pooledCharacters) {
+        if (c.faction !== faction || seen.has(c.subtype)) continue;
+        seen.add(c.subtype);
+        heroes.push({
+            name: c.name, type: c.agent === "general" ? "Legendary Lord" : heroType(c.subtype, c.agent[0].toUpperCase() + c.agent.slice(1)),
+            unlock: `Added by ${c.mod}. In your recruitment pool from the start of the campaign.`,
+        });
+    }
     // Unique heroes the faction may hold but the unlock script doesn't cover.
     for (const p of permitted.get(faction) ?? []) {
         if (p.agent === "general" || p.agent === "colonel" || seen.has(p.subtype) || !uniqueAgents.has(p.subtype)) continue;
@@ -574,8 +640,9 @@ function factionHeroes(faction) {
 }
 
 // --- lord dossier: trait, abilities, quest items, skills, best units ---
-// Effects the game hides ("[HIDDEN]", "(HIDDEN)", "HIDDEN - ") are developer notes, not tooltip text.
-const usable = (s) => s && !/^[:\s+\-\d.%]*$/.test(s) && !/^\s*(\[HIDDEN\]|\(HIDDEN\)|HIDDEN\b)/i.test(s);
+// Effects the game hides ("[HIDDEN]", "HIDDEN - ", "... [STATUS: HIDDEN]", "(HIDDEN - used for ...)") are
+// developer notes, not tooltip text. Real text only has the word in normal case ("Hidden in Time").
+const usable = (s) => s && !/^[:\s+\-\d.%]*$/.test(s) && !/\bHIDDEN\b/.test(s) && !/^\s*([[(]hidden[\])]|hidden effect\b)/i.test(s);
 const fixText = (s) => s.replace(/%%/g, "%");
 const effectLines = (effects) => [...new Set(effects.map((e) => fixText(effectText(e.effect ?? e.effect_key, e.value))).filter(usable))];
 const locText = (key) => cleanText(text(key));
@@ -584,6 +651,10 @@ const bundleEffects = by(t("effect_bundles_to_effects_junctions"), "effect_bundl
 const startingEffects = new Map(t("faction_starting_general_effects").map((r) => [r.agent_subtype, r.effect_bundle]));
 const ancillaryEffects = by(t("ancillary_to_effects"), "ancillary");
 const ancillaryName = (key) => locText(`ancillaries_onscreen_name_${key}`);
+// Items a skill hands over (Oxyotl's banners, Elspeth's gems). Mounts already say so in the skill's own text.
+const skillItems = by(t("character_skill_level_to_ancillaries_junctions"), "skill");
+const grantedItems = (skill) => [...new Set((skillItems.get(skill) ?? []).map((r) => r.granted_ancillary))]
+    .filter((a) => ancillaryRows.get(a)?.category !== "mount" && ancillaryName(a));
 const questUi = by(t("character_ancillary_quest_ui_details"), "agent_subtype");
 const includedGear = by(t("ancillaries_included_agent_subtypes"), "agent_subtype");
 const ancillaryRows = new Map(t("ancillaries").map((r) => [r.key, r]));
@@ -651,9 +722,7 @@ if (goalsScript) {
         if (unknown.length) console.warn(`Goals not understood: ${unknown.join(", ")}`);
     } catch (e) { console.warn(`Could not read ${goalsScript}: ${e.message}`); }
 } else console.warn("No script/campaign/main_warhammer/victory_objectives_config.lua in the export; no victory goals.");
-// Which mod, if any, brings its own copy of the goals script (written by merge-mod-tables.mjs).
-let modScripts = {};
-try { modScripts = JSON.parse(fs.readFileSync(path.join(inputDir, "mod-scripts.json"), "utf8")); } catch { /* vanilla export */ }
+// Which mod, if any, brings its own copy of the goals script.
 const goalsMod = Object.entries(modScripts.files ?? {}).find(([f]) => /main_warhammer\/victory_objectives_config\.lua$/i.test(f))?.[1];
 const goalsSource = goalsMod ?? (modScripts.checked?.length ? `vanilla, checked against ${modScripts.checked.join(", ")}` : "vanilla");
 
@@ -693,7 +762,7 @@ function bestUnits(sources, own, ownName, faction = null) {
             if (/enemy/.test(e.effect_scope ?? "")) continue;
             const effect = fixText(effectText(e.effect_key ?? e.effect, e.value));
             if (!usable(effect)) continue;
-            for (const unit of buffTargets(e.effect_key ?? e.effect, own, ownName, faction)) {
+            for (const unit of buffTargets(e.effect_key ?? e.effect, own, ownName, faction, src.shared)) {
                 if (!byUnit.has(unit)) byUnit.set(unit, new Map());
                 const bySource = byUnit.get(unit);
                 const id = `${src.kind}/${src.name}`;
@@ -786,9 +855,18 @@ function lordDossier(hit) {
         const name = locText(`character_skills_localised_name_${skill}`);
         if (!name) continue;
         const top = topSkillEffects(skill);
+        if (/agent_action_success_scaling/.test(skill)) continue; // bookkeeping, no text of its own
         const shared = genericSkills.has(skill);
-        skills.push({ name, group: skillGroup(nodeKey), tier: Number(nodes.get(nodeKey)?.tier ?? 0), effects: effectLines(top), ...(shared && { shared: true }) });
-        sources.push({ kind: "Skill", name, effects: top, shared });
+        const given = grantedItems(skill);
+        const lines = [...effectLines(top), ...given.map((a) => {
+            const banner = ancillaryRows.get(a)?.provided_banner; // for one unit; its effects are in a bundle of that name
+            const does = effectLines([...(ancillaryEffects.get(a) ?? []), ...(bundleEffects.get(banner) ?? [])]).join("; ");
+            return `${banner ? "For one unit" : "Item"}: ${ancillaryName(a)}${does ? ` (${does})` : ""}`;
+        })];
+        skills.push({ name, group: skillGroup(nodeKey), tier: Number(nodes.get(nodeKey)?.tier ?? 0), effects: lines, ...(shared && { shared: true }) });
+        // Whichever unit you like carries a banner, so its effects don't make any unit "his".
+        const worn = given.filter((a) => !ancillaryRows.get(a)?.provided_banner).flatMap((a) => ancillaryEffects.get(a) ?? []);
+        sources.push({ kind: "Skill", name, effects: [...top, ...worn], shared });
     }
     const groupOrder = SKILL_GROUPS.map(([g]) => g);
     dossier.skills = skills.sort((a, b) => groupOrder.indexOf(a.group) - groupOrder.indexOf(b.group) || a.tier - b.tier);
@@ -800,7 +878,7 @@ function lordDossier(hit) {
     const ritual = unlockRituals.find(([w]) => subtype.includes(`_${w}`));
     if (ritual) dossier.unlock = ritual[1];
 
-    dossier.bestUnits = bestUnits(sources, own, ownName, hit.faction).slice(0, 40);
+    dossier.bestUnits = bestUnits(sources, own, ownName, hit.faction);
     return dossier;
 }
 

@@ -12,6 +12,8 @@
 //     one pack files load in name order, so for rows with the same primary key the first one
 //     loaded wins. Primary keys come from RPFM's schema.
 //   - Rows marked mod_disabled = true remove the row they shadow.
+//   - A pack's twad_key_deletes table removes rows from everything loaded after it (vanilla and
+//     lower packs). It names a row by its primary key values glued together, sometimes with ":".
 //   - .loc text works the same way, keyed by "key".
 //   - Scripts (script/**.lua) are not merged by the game: the highest-priority pack's copy wins.
 //     mod-scripts.json in the output lists which files came from a mod, so the builders can say so.
@@ -121,9 +123,30 @@ function collect(dir, source) {
     return byTable;
 }
 
+// twad_key_deletes: for each mod, "<table>_tables" -> Set of glued keys.
+function deletesOf(byTable) {
+    const out = new Map();
+    for (const f of byTable.get("twad_key_deletes_tables") ?? []) {
+        for (const r of f.rows) {
+            if (!r.key || !r.table_name) continue;
+            const table = `${r.table_name.replace(/_tables$/, "")}_tables`;
+            if (!out.has(table)) out.set(table, new Set());
+            out.get(table).add(r.key);
+        }
+    }
+    return out;
+}
+// The columns are glued in the game's own order, which the schema doesn't record, so any order counts.
+function gluedKeys(values) {
+    if (values.length > 4) return [values.join(""), values.join(":")];
+    const orders = (list) => (list.length < 2 ? [list] : list.flatMap((v, i) => orders(list.toSpliced(i, 1)).map((rest) => [v, ...rest])));
+    return orders(values).flatMap((o) => [o.join(""), o.join(":")]);
+}
+
 // --- merge ---
 const vanilla = collect(vanillaDir, "vanilla");
 const mods = modDirs.map((d) => collect(d, path.basename(d)));
+const modDeletes = mods.map(deletesOf);
 fs.rmSync(outDir, { recursive: true, force: true });
 
 const report = [];
@@ -138,13 +161,19 @@ for (const [table, vanillaFiles] of vanilla) {
         }
     }
     const fromMods = files.filter((f) => f.source !== "vanilla");
+    // Deletes from pack N reach the packs below it and vanilla, not its own rows.
+    const deletesFor = (source) => {
+        const at = source === "vanilla" ? mods.length : modDirs.findIndex((d) => path.basename(d) === source);
+        return modDeletes.slice(0, at).map((m) => m.get(table)).filter(Boolean);
+    };
+    const anyDeletes = modDeletes.some((m) => m.has(table));
     const replaced = vanillaFiles.filter((f) => !files.includes(f)).length;
     const isLoc = table === "Loc";
     const base = vanillaFiles[0];
     const header = [...base.header];
     for (const f of fromMods) for (const h of f.header) if (!header.includes(h)) header.push(h);
 
-    if (!fromMods.length) {
+    if (!fromMods.length && !anyDeletes) {
         // untouched: copy the vanilla files as they are
         for (const f of vanillaFiles) {
             const dest = path.join(outDir, path.relative(vanillaDir, f.file));
@@ -155,10 +184,12 @@ for (const [table, vanillaFiles] of vanilla) {
     }
 
     const kept = new Map();
-    let shadowed = 0;
+    let shadowed = 0, deleted = 0;
     for (const f of files) {
         const cols = isLoc ? ["key"] : keyColumns(table, f.version, f.header);
+        const deletes = deletesFor(f.source);
         for (const r of f.rows) {
+            if (deletes.length && gluedKeys(cols.map((c) => r[c])).some((g) => deletes.some((d) => d.has(g)))) { deleted++; continue; }
             const k = cols.map((c) => r[c]).join("\u0001");
             if (kept.has(k)) { shadowed++; continue; }
             kept.set(k, r);
@@ -171,7 +202,7 @@ for (const [table, vanillaFiles] of vanilla) {
     const packPath = isLoc ? "text/db/merged__" : `db/${table}/data__`;
     const dest = path.join(outDir, isLoc ? "text/db/merged__.loc.tsv" : `db/${table}/data__.tsv`);
     writeTsv(dest, header, table, base.version, packPath, merged);
-    report.push({ table, modRows, replaced, shadowed, disabled, rows: merged.length });
+    report.push({ table, modRows, replaced, shadowed, disabled, deleted, rows: merged.length });
 }
 
 // copy everything that is not a table (campaign scripts, xml), then the mods' own scripts on top
@@ -199,6 +230,6 @@ fs.writeFileSync(path.join(outDir, "mod-scripts.json"), JSON.stringify(modScript
 console.log(`Merged ${modDirs.length} mod export(s) into ${report.length} of ${vanilla.size} tables:`);
 for (const r of report.sort((a, b) => b.modRows - a.modRows)) {
     const notes = [r.replaced && `${r.replaced} vanilla file(s) replaced`, r.shadowed && `${r.shadowed} rows overridden`,
-        r.disabled && `${r.disabled} rows removed`].filter(Boolean).join(", ");
+        r.disabled + r.deleted > 0 && `${r.disabled + r.deleted} rows removed`].filter(Boolean).join(", ");
     console.log(`  ${r.table}: ${r.modRows} mod rows${notes ? ` (${notes})` : ""}`);
 }

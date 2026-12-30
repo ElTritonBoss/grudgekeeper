@@ -38,8 +38,9 @@ const RACES = {
     teb: "Southern Realms", neu: "Neutral", monster: "Wild Monsters",
 };
 
-// Prologue, test and quick-battle-only copies of units.
-const SKIP = /_(prologue|test|pro\d+)_/;
+// Prologue and test copies of units. Other "_pro04_"-style keys are promotional content the campaign
+// uses (Gotrek & Felix, the Amethyst Wizard, a set of Regiments of Renown), so they stay.
+const SKIP = /_(prologue|test|pro10)_/;
 
 const TYPES = {
     lord: "Lords", hero: "Heroes", melee_infantry: "Melee Infantry",
@@ -111,17 +112,23 @@ if (!mainUnits.length || !landUnits.size || !loc.size) {
     process.exit(1);
 }
 
+// Some texts only point at another unit's ({{tr:land_units_onscreen_name_...}}): use that one's.
+function text(key, depth = 0) {
+    const raw = loc.get(key) ?? loc.get(`ui_text_replacements_localised_text_${key}`) ?? "";
+    return depth > 5 ? "" : raw.replace(/\{\{tr:([^}]+)\}\}/g, (_, k) => text(k.trim(), depth + 1));
+}
+
 const byRaceAndName = new Map();
 let skipped = 0;
 for (const mu of mainUnits) {
     if (mu.is_naval === "true" || SKIP.test(mu.unit)) { skipped++; continue; }
     const lu = landUnits.get(mu.land_unit);
-    const name = cleanText(loc.get(`land_units_onscreen_name_${mu.land_unit}`) ?? "");
-    const lore = cleanText(loc.get(`unit_description_historical_texts_text_${lu?.historical_description_text}`) ?? "");
+    const name = cleanText(text(`land_units_onscreen_name_${mu.land_unit}`));
+    const lore = cleanText(text(`unit_description_historical_texts_text_${lu?.historical_description_text}`));
     if (!lu || !name || !lore) { skipped++; continue; }
 
     const code = mu.unit.split("_").find((part) => RACES[part]) ?? mu.unit.split("_")[2] ?? "?";
-    const summary = cleanText(loc.get(`unit_description_short_texts_text_${lu.short_description_text}`) ?? "");
+    const summary = cleanText(text(`unit_description_short_texts_text_${lu.short_description_text}`));
     const unit = {
         key: mu.unit,
         race: RACES[code] ?? `Other (${code})`,
