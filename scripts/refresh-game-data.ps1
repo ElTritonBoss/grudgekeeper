@@ -61,7 +61,8 @@ $LordTables = @(
     'ancillaries', 'ancillary_to_effects', 'ancillaries_included_agent_subtypes', 'character_ancillary_quest_ui_details',
     'ancillary_sets', 'ancillary_set_ancillary_junctions', 'ancillary_set_effect_junctions', 'faction_starting_general_effects',
     'effect_bundles', 'effect_bundles_to_effects_junctions', 'land_units_to_unit_abilites_junctions',
-    'units_to_exclusive_faction_permissions', 'units_to_groupings_military_permissions'
+    'units_to_exclusive_faction_permissions', 'units_to_groupings_military_permissions',
+    'character_skill_level_to_ancillaries_junctions'
 )
 
 if (-not $SkipExport) {

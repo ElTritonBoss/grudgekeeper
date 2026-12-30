@@ -13,7 +13,7 @@
 //   effect_bonus_value_unit_set_unit_attribute_junctions, unit_set_unit_ability_junctions,
 //   unit_set_unit_attribute_junctions, unit_set_to_unit_junctions, unique_agents,
 //   faction_agent_permitted_subtypes, main_units, land_units, units_to_exclusive_faction_permissions,
-//   units_to_groupings_military_permissions,
+//   units_to_groupings_military_permissions, character_skill_level_to_ancillaries_junctions,
 //   ancillaries, ancillary_to_effects, ancillaries_included_agent_subtypes, character_ancillary_quest_ui_details,
 //   ancillary_sets, ancillary_set_ancillary_junctions, ancillary_set_effect_junctions, faction_starting_general_effects,
 //   effect_bundles, effect_bundles_to_effects_junctions, land_units_to_unit_abilites_junctions, unit_abilities
@@ -356,18 +356,21 @@ function lordSkillNodes(subtype, faction, includeShared = allSkills) {
     return skills;
 }
 
-// The lord's innate skill: in his own tree, hidden from the UI, named "..._innate_...".
+// The lord's innate skill: in his own tree, hidden from the UI. Either the skill or its place in the
+// tree is named "..._innate_..." (Gor-Rok's and Todbringer's skills have other names).
 function innateSkill(subtype, faction) {
     const subculture = factions.get(faction)?.subculture;
+    let byPlace = null;
     for (const set of nodeSetsBySubtype.get(subtype) ?? []) {
         if (set.faction_key && faction && set.faction_key !== faction) continue;
         if (set.subculture && subculture && set.subculture !== subculture) continue;
         for (const item of setItems.get(set.key) ?? []) {
             const node = nodes.get(item.item);
             if (node && /innate/.test(node.character_skill_key)) return node.character_skill_key;
+            if (node && /innate/.test(item.item)) byPlace ??= node.character_skill_key;
         }
     }
-    return null;
+    return byPlace;
 }
 
 // Highest rank of each effect wins; most skills only have one rank.
@@ -477,6 +480,25 @@ if (legendaryScript) {
     console.log(`Read unlock data for ${count} legendary heroes from ${path.basename(legendaryScript)}.`);
 } else {
     console.warn("No script/campaign/wh3_main_legendary_characters.lua in the export; hero unlocks will be unverified.");
+}
+
+// Scripts that came from a mod rather than the game (written by merge-mod-tables.mjs).
+let modScripts = {};
+try { modScripts = JSON.parse(fs.readFileSync(path.join(inputDir, "mod-scripts.json"), "utf8")); } catch { /* vanilla export */ }
+
+// Characters a mod puts straight into a faction's recruitment pool when the campaign starts
+// (SFO's Snorri Nosebiter, Ska Bloodtail and Rikcruk Sliceblade):
+// cm:spawn_character_to_pool("faction", "forename", "surname", "", "", age, male, "type", "subtype", ...)
+const pooledCharacters = [];
+for (const file of scripts) {
+    const rel = path.relative(inputDir, file).replaceAll("\\", "/").toLowerCase();
+    const mod = modScripts.files?.[rel];
+    if (!mod) continue;
+    const re = /spawn_character_to_pool\(\s*"([^"]+)"\s*,\s*"([^"]*)"\s*,\s*"([^"]*)"\s*,\s*"[^"]*"\s*,\s*"[^"]*"\s*,\s*\d+\s*,\s*\w+\s*,\s*"([^"]+)"\s*,\s*"([^"]+)"/g;
+    for (const [, faction, forename, surname, agent, subtype] of fs.readFileSync(file, "utf8").matchAll(re)) {
+        const name = [forename, surname].map((k) => cleanText(text(k))).filter(Boolean).join(" ");
+        if (name) pooledCharacters.push({ faction, name, agent, subtype, mod: /^sfo_/.test(mod) ? "SFO" : mod });
+    }
 }
 
 const uniqueAgents = new Map(t("unique_agents").map((r) => [r.agent_subtype, r]));
@@ -590,6 +612,14 @@ function factionHeroes(faction) {
         delete hero.subtypes;
         heroes.push(hero);
     }
+    for (const c of pooledCharacters) {
+        if (c.faction !== faction || seen.has(c.subtype)) continue;
+        seen.add(c.subtype);
+        heroes.push({
+            name: c.name, type: c.agent === "general" ? "Legendary Lord" : heroType(c.subtype, c.agent[0].toUpperCase() + c.agent.slice(1)),
+            unlock: `Added by ${c.mod}. In your recruitment pool from the start of the campaign.`,
+        });
+    }
     // Unique heroes the faction may hold but the unlock script doesn't cover.
     for (const p of permitted.get(faction) ?? []) {
         if (p.agent === "general" || p.agent === "colonel" || seen.has(p.subtype) || !uniqueAgents.has(p.subtype)) continue;
@@ -610,8 +640,9 @@ function factionHeroes(faction) {
 }
 
 // --- lord dossier: trait, abilities, quest items, skills, best units ---
-// Effects the game hides ("[HIDDEN]", "(HIDDEN)", "HIDDEN - ") are developer notes, not tooltip text.
-const usable = (s) => s && !/^[:\s+\-\d.%]*$/.test(s) && !/^\s*(\[HIDDEN\]|\(HIDDEN\)|HIDDEN\b)/i.test(s);
+// Effects the game hides ("[HIDDEN]", "HIDDEN - ", "... [STATUS: HIDDEN]", "(HIDDEN - used for ...)") are
+// developer notes, not tooltip text. Real text only has the word in normal case ("Hidden in Time").
+const usable = (s) => s && !/^[:\s+\-\d.%]*$/.test(s) && !/\bHIDDEN\b/.test(s) && !/^\s*([[(]hidden[\])]|hidden effect\b)/i.test(s);
 const fixText = (s) => s.replace(/%%/g, "%");
 const effectLines = (effects) => [...new Set(effects.map((e) => fixText(effectText(e.effect ?? e.effect_key, e.value))).filter(usable))];
 const locText = (key) => cleanText(text(key));
@@ -620,6 +651,10 @@ const bundleEffects = by(t("effect_bundles_to_effects_junctions"), "effect_bundl
 const startingEffects = new Map(t("faction_starting_general_effects").map((r) => [r.agent_subtype, r.effect_bundle]));
 const ancillaryEffects = by(t("ancillary_to_effects"), "ancillary");
 const ancillaryName = (key) => locText(`ancillaries_onscreen_name_${key}`);
+// Items a skill hands over (Oxyotl's banners, Elspeth's gems). Mounts already say so in the skill's own text.
+const skillItems = by(t("character_skill_level_to_ancillaries_junctions"), "skill");
+const grantedItems = (skill) => [...new Set((skillItems.get(skill) ?? []).map((r) => r.granted_ancillary))]
+    .filter((a) => ancillaryRows.get(a)?.category !== "mount" && ancillaryName(a));
 const questUi = by(t("character_ancillary_quest_ui_details"), "agent_subtype");
 const includedGear = by(t("ancillaries_included_agent_subtypes"), "agent_subtype");
 const ancillaryRows = new Map(t("ancillaries").map((r) => [r.key, r]));
@@ -687,9 +722,7 @@ if (goalsScript) {
         if (unknown.length) console.warn(`Goals not understood: ${unknown.join(", ")}`);
     } catch (e) { console.warn(`Could not read ${goalsScript}: ${e.message}`); }
 } else console.warn("No script/campaign/main_warhammer/victory_objectives_config.lua in the export; no victory goals.");
-// Which mod, if any, brings its own copy of the goals script (written by merge-mod-tables.mjs).
-let modScripts = {};
-try { modScripts = JSON.parse(fs.readFileSync(path.join(inputDir, "mod-scripts.json"), "utf8")); } catch { /* vanilla export */ }
+// Which mod, if any, brings its own copy of the goals script.
 const goalsMod = Object.entries(modScripts.files ?? {}).find(([f]) => /main_warhammer\/victory_objectives_config\.lua$/i.test(f))?.[1];
 const goalsSource = goalsMod ?? (modScripts.checked?.length ? `vanilla, checked against ${modScripts.checked.join(", ")}` : "vanilla");
 
@@ -822,9 +855,18 @@ function lordDossier(hit) {
         const name = locText(`character_skills_localised_name_${skill}`);
         if (!name) continue;
         const top = topSkillEffects(skill);
+        if (/agent_action_success_scaling/.test(skill)) continue; // bookkeeping, no text of its own
         const shared = genericSkills.has(skill);
-        skills.push({ name, group: skillGroup(nodeKey), tier: Number(nodes.get(nodeKey)?.tier ?? 0), effects: effectLines(top), ...(shared && { shared: true }) });
-        sources.push({ kind: "Skill", name, effects: top, shared });
+        const given = grantedItems(skill);
+        const lines = [...effectLines(top), ...given.map((a) => {
+            const banner = ancillaryRows.get(a)?.provided_banner; // for one unit; its effects are in a bundle of that name
+            const does = effectLines([...(ancillaryEffects.get(a) ?? []), ...(bundleEffects.get(banner) ?? [])]).join("; ");
+            return `${banner ? "For one unit" : "Item"}: ${ancillaryName(a)}${does ? ` (${does})` : ""}`;
+        })];
+        skills.push({ name, group: skillGroup(nodeKey), tier: Number(nodes.get(nodeKey)?.tier ?? 0), effects: lines, ...(shared && { shared: true }) });
+        // Whichever unit you like carries a banner, so its effects don't make any unit "his".
+        const worn = given.filter((a) => !ancillaryRows.get(a)?.provided_banner).flatMap((a) => ancillaryEffects.get(a) ?? []);
+        sources.push({ kind: "Skill", name, effects: [...top, ...worn], shared });
     }
     const groupOrder = SKILL_GROUPS.map(([g]) => g);
     dossier.skills = skills.sort((a, b) => groupOrder.indexOf(a.group) - groupOrder.indexOf(b.group) || a.tier - b.tier);
